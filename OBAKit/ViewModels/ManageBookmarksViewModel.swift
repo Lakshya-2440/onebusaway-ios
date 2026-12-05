@@ -103,31 +103,53 @@ final class ManageBookmarksViewModel {
         guard
             source.count == 1,
             let sourceIndex = source.first,
+            rows.indices.contains(sourceIndex),
             case .bookmark(let moving) = rows[sourceIndex],
-            let bookmark = findBookmark(id: moving.id)
+            let bookmark = findBookmark(id: moving.id),
+            let resolved = Self.destinationGroupAndIndex(movingFrom: sourceIndex, to: destination, in: rows)
         else { return }
 
-        var reordered = rows
-        reordered.move(fromOffsets: source, toOffset: destination)
-        let landedAt = destination > sourceIndex ? destination - 1 : destination
+        moveBookmark(bookmark, to: findGroup(id: resolved.groupID), at: resolved.index)
+        reloadRows()
+    }
 
-        // Walk down to where it landed, tracking the current group and the
-        // position within it. Rows always open with a header, so a bookmark that
-        // lands above every header starts out in the first group.
-        guard case .header(var groupID, _) = rows[0] else { return }
-        var indexInGroup = 0
-        for row in reordered[..<landedAt] {
-            switch row {
-            case .header(let id, _):
-                groupID = id
-                indexInGroup = 0
-            case .bookmark:
-                indexInGroup += 1
-            }
+    /// Resolves the destination `(groupID, indexInGroup)` for moving the bookmark at
+    /// `sourceIndex` to `destination` within `rows`, returning `nil` for out-of-bounds
+    /// indices or non-bookmark rows.
+    static func destinationGroupAndIndex(
+        movingFrom sourceIndex: Int,
+        to destination: Int,
+        in rows: [Row]
+    ) -> (groupID: UUID?, index: Int)? {
+        guard
+            rows.indices.contains(sourceIndex),
+            (0...rows.count).contains(destination),
+            case .bookmark(let moving) = rows[sourceIndex]
+        else { return nil }
+
+        var reordered = rows
+        reordered.move(fromOffsets: IndexSet(integer: sourceIndex), toOffset: destination)
+        let landedAt = destination > sourceIndex ? destination - 1 : destination
+        guard reordered.indices.contains(landedAt), reordered[landedAt].id == moving.id.uuidString else {
+            return nil
         }
 
-        moveBookmark(bookmark, to: findGroup(id: groupID), at: indexInGroup)
-        reloadRows()
+        if let headerIndex = reordered[..<landedAt].lastIndex(where: {
+            if case .header = $0 { return true }
+            return false
+        }), case .header(let groupID, _) = reordered[headerIndex] {
+            return (groupID, landedAt - headerIndex - 1)
+        }
+
+        // Dropped above every header: place at the start of the first section.
+        guard let firstHeaderGroupID = reordered.lazy.compactMap({ row -> UUID?? in
+            if case .header(let id, _) = row { return id }
+            return nil
+        }).first else {
+            return nil
+        }
+
+        return (firstHeaderGroupID, landedAt)
     }
 
     /// Deletes the bookmarks at `offsets`; header rows are skipped.

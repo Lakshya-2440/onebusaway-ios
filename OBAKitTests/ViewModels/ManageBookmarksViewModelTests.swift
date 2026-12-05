@@ -457,4 +457,148 @@ final class ManageBookmarksViewModelTests: OBATestCase {
 
         #expect(vm.bookmarksInGroup(fixture.work).map(\.name) == ["Renamed", "B"])
     }
+
+    // MARK: - Boundary Reordering
+
+    nonisolated enum BoundaryGroupTarget: Sendable {
+        case work
+        case empty
+        case home
+        case ungrouped
+    }
+
+    nonisolated struct MoveBoundaryCase: Sendable, CustomTestStringConvertible {
+        let testDescription: String
+        let sourceIndex: Int
+        let destination: Int
+        let movedBookmarkName: String
+        let expectedGroup: BoundaryGroupTarget
+        let expectedSortOrder: Int
+        let expectedGroupNames: [String]
+    }
+
+    nonisolated private static let moveBoundaryCases: [MoveBoundaryCase] = [
+        MoveBoundaryCase(
+            testDescription: "Move ungrouped bookmark above first header lands at first position of first group",
+            sourceIndex: 7,
+            destination: 0,
+            movedBookmarkName: "D",
+            expectedGroup: .work,
+            expectedSortOrder: 0,
+            expectedGroupNames: ["D", "A", "B"]
+        ),
+        MoveBoundaryCase(
+            testDescription: "Move bookmark to first position within its group",
+            sourceIndex: 2,
+            destination: 1,
+            movedBookmarkName: "B",
+            expectedGroup: .work,
+            expectedSortOrder: 0,
+            expectedGroupNames: ["B", "A"]
+        ),
+        MoveBoundaryCase(
+            testDescription: "Move bookmark to last position in ungrouped",
+            sourceIndex: 1,
+            destination: 8,
+            movedBookmarkName: "A",
+            expectedGroup: .ungrouped,
+            expectedSortOrder: 1,
+            expectedGroupNames: ["D", "A"]
+        ),
+        MoveBoundaryCase(
+            testDescription: "Move bookmark forward into empty group",
+            sourceIndex: 1,
+            destination: 4,
+            movedBookmarkName: "A",
+            expectedGroup: .empty,
+            expectedSortOrder: 0,
+            expectedGroupNames: ["A"]
+        ),
+        MoveBoundaryCase(
+            testDescription: "Move bookmark backward into empty group",
+            sourceIndex: 5,
+            destination: 4,
+            movedBookmarkName: "C",
+            expectedGroup: .empty,
+            expectedSortOrder: 0,
+            expectedGroupNames: ["C"]
+        ),
+        MoveBoundaryCase(
+            testDescription: "Move bookmark out of group to first position past ungrouped header",
+            sourceIndex: 5,
+            destination: 7,
+            movedBookmarkName: "C",
+            expectedGroup: .ungrouped,
+            expectedSortOrder: 0,
+            expectedGroupNames: ["C", "D"]
+        ),
+        MoveBoundaryCase(
+            testDescription: "Move ungrouped bookmark backward across ungrouped header into previous group",
+            sourceIndex: 7,
+            destination: 6,
+            movedBookmarkName: "D",
+            expectedGroup: .home,
+            expectedSortOrder: 1,
+            expectedGroupNames: ["C", "D"]
+        ),
+    ]
+
+    @Test(arguments: moveBoundaryCases)
+    @MainActor
+    func `Move rows across group and ungrouped boundaries updates sortOrder and groupID`(_ testCase: MoveBoundaryCase) throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let stop = try makeStop()
+        let work = BookmarkGroup(name: "Work", sortOrder: 0)
+        let empty = BookmarkGroup(name: "Empty", sortOrder: 1)
+        let home = BookmarkGroup(name: "Home", sortOrder: 2)
+        app.userDataStore.replaceBookmarkGroups(with: [work, empty, home])
+
+        func add(_ title: String, to group: BookmarkGroup?) -> Bookmark {
+            let bookmark = Bookmark(name: title, regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
+            app.userDataStore.add(bookmark, to: group)
+            return bookmark
+        }
+
+        let bookmarksByName: [String: Bookmark] = [
+            "A": add("A", to: work),
+            "B": add("B", to: work),
+            "C": add("C", to: home),
+            "D": add("D", to: nil),
+        ]
+
+        let vm = ManageBookmarksViewModel(application: app, ungroupedTitle: "Bookmarks")
+        #expect(rowSummary(vm) == ["[Work]", "A", "B", "[Empty]", "[Home]", "C", "[Bookmarks]", "D"])
+
+        vm.moveRows(from: IndexSet(integer: testCase.sourceIndex), to: testCase.destination)
+
+        let targetGroup: BookmarkGroup? = switch testCase.expectedGroup {
+        case .work: work
+        case .empty: empty
+        case .home: home
+        case .ungrouped: nil
+        }
+
+        let movedID = try #require(bookmarksByName[testCase.movedBookmarkName]?.id)
+        let persisted = try #require(app.userDataStore.findBookmark(id: movedID))
+        #expect(persisted.groupID == targetGroup?.id)
+        #expect(persisted.sortOrder == testCase.expectedSortOrder)
+
+        let groupBookmarks = vm.bookmarksInGroup(targetGroup)
+        #expect(groupBookmarks.map(\.name) == testCase.expectedGroupNames)
+        #expect(groupBookmarks.map(\.sortOrder) == Array(0..<groupBookmarks.count))
+    }
+
+    @Test @MainActor
+    func `Move rows ignores out-of-bounds source and destination indices`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        _ = try makeGroupedBookmarks(app)
+        let vm = ManageBookmarksViewModel(application: app, ungroupedTitle: "Bookmarks")
+        let before = rowSummary(vm)
+
+        vm.moveRows(from: IndexSet(integer: 99), to: 0)
+        vm.moveRows(from: IndexSet(integer: 1), to: -1)
+        vm.moveRows(from: IndexSet(integer: 1), to: vm.rows.count + 5)
+
+        #expect(rowSummary(vm) == before)
+    }
 }
