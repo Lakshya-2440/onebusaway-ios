@@ -36,6 +36,8 @@ protocol StopViewModelEnvironment: AnyObject {
     func deleteExpiredAlarms()
     func recordRecentStop(_ stop: Stop, region: Region)
     var defaultAlarmLeadTimeMinutes: Int { get }
+    func setDefaultAlarmLeadTimeMinutes(_ minutes: Int)
+    var alarmQuietHoursPolicy: AlarmQuietHoursPolicy { get }
     var walkingSpeedMetersPerSecond: CLLocationSpeed { get }
     /// The user's cycling speed, independent of whether Bike Mode is enabled —
     /// the header's bike chip is always shown regardless of mode.
@@ -104,6 +106,13 @@ protocol StopViewModelEnvironment: AnyObject {
     var notificationCenter: NotificationCenter { get }
 }
 
+// MARK: - Default Implementations
+
+extension StopViewModelEnvironment {
+    func setDefaultAlarmLeadTimeMinutes(_ minutes: Int) {}
+    var alarmQuietHoursPolicy: AlarmQuietHoursPolicy { .disabled }
+}
+
 // MARK: - Application conformance
 
 extension Application: StopViewModelEnvironment {
@@ -114,6 +123,10 @@ extension Application: StopViewModelEnvironment {
     func deleteExpiredAlarms() { userDataStore.deleteExpiredAlarms() }
     func recordRecentStop(_ stop: Stop, region: Region) { userDataStore.addRecentStop(stop, region: region) }
     var defaultAlarmLeadTimeMinutes: Int { userDataStore.defaultAlarmLeadTimeMinutes }
+    func setDefaultAlarmLeadTimeMinutes(_ minutes: Int) {
+        userDataStore.defaultAlarmLeadTimeMinutes = minutes
+    }
+    var alarmQuietHoursPolicy: AlarmQuietHoursPolicy { userDataStore.alarmQuietHoursPolicy }
     var walkingSpeedMetersPerSecond: CLLocationSpeed { userDataStore.walkingSpeedMetersPerSecond }
     var bikeSpeedMetersPerSecond: CLLocationSpeed { userDataStore.bikeSpeedMetersPerSecond }
     var effectiveTravelVelocityMetersPerSecond: CLLocationSpeed { userDataStore.effectiveTravelVelocityMetersPerSecond }

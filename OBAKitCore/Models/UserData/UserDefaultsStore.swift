@@ -43,7 +43,10 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
         static let bikeModeEnabled = "UserDataStore.bikeModeEnabled"
         static let bikeSpeedMetersPerSecond = "UserDataStore.bikeSpeedMetersPerSecond"
         static let bikeSpeedSource = "UserDataStore.bikeSpeedSource"
-        static let defaultAlarmLeadTimeMinutes = "UserDataStore.defaultAlarmLeadTimeMinutes"
+        static let defaultAlarmLeadTimeMinutes = UserDefaultsStore.defaultAlarmLeadTimeMinutesKey
+        static let alarmQuietHoursEnabled = "UserDataStore.alarmQuietHoursEnabled"
+        static let alarmQuietHoursStartMinute = "UserDataStore.alarmQuietHoursStartMinute"
+        static let alarmQuietHoursEndMinute = "UserDataStore.alarmQuietHoursEndMinute"
         static let stopUIReducedColors = UserDefaultsStore.stopUIReducedColorsKey
         static let stopTripCompactMode = UserDefaultsStore.stopTripCompactModeKey
         static let highlightTransferTrip = UserDefaultsStore.highlightTransferTripKey
@@ -71,6 +74,10 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
     /// Defaults key for `showRegionTimeZone`. Dot-free; see `stopUIReducedColorsKey`.
     public static let showRegionTimeZoneKey = "showRegionTimeZone"
 
+    /// Defaults key for `defaultAlarmLeadTimeMinutes`. Dot-free so `@AppStorage`
+    /// on the stop page can observe default lead-time preset changes live.
+    public static let defaultAlarmLeadTimeMinutesKey = "defaultAlarmLeadTimeMinutes"
+
     #if DEBUG
     /// Hook for unit tests to simulate persistence failure and verify that the write rolls back.
     public var simulatedPersistenceError: Error?
@@ -92,12 +99,12 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
             UserDefaultsKeys.walkingSpeedSource: WalkingSpeedSource.manual.rawValue,
             UserDefaultsKeys.bikeModeEnabled: false,
             UserDefaultsKeys.bikeSpeedMetersPerSecond: BikeSpeed.defaultMetersPerSecond,
-            UserDefaultsKeys.bikeSpeedSource: BikeSpeedSource.manual.rawValue
+            UserDefaultsKeys.bikeSpeedSource: BikeSpeedSource.manual.rawValue,
+            UserDefaultsKeys.defaultAlarmLeadTimeMinutes: UserDataStoreDefaults.alarmLeadTimeMinutes,
+            UserDefaultsKeys.alarmQuietHoursEnabled: false,
+            UserDefaultsKeys.alarmQuietHoursStartMinute: AlarmQuietHoursPolicy.defaultStartMinute,
+            UserDefaultsKeys.alarmQuietHoursEndMinute: AlarmQuietHoursPolicy.defaultEndMinute
         ])
-
-        // The alarm lead time used to be user-configurable; the setting has been removed
-        // and everyone gets `UserDataStoreDefaults.alarmLeadTimeMinutes` now.
-        self.userDefaults.removeObject(forKey: UserDefaultsKeys.defaultAlarmLeadTimeMinutes)
     }
 
     // MARK: - Persistence Helpers

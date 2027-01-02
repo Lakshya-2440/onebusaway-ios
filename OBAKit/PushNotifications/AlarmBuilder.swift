@@ -27,11 +27,40 @@ protocol AlarmBuilderDelegate: NSObjectProtocol {
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, error: Error)
 }
 
+/// Validation and policy errors raised before submitting an alarm push registration.
+enum AlarmBuilderError: LocalizedError, Equatable {
+    /// The alarm's scheduled reminder time falls inside the rider's Quiet Hours DND window.
+    case suppressedByQuietHours(windowDescription: String)
+
+    /// The departure is departing now or the selected lead time is invalid.
+    case leadTimeUnavailable
+
+    var errorDescription: String? {
+        switch self {
+        case .suppressedByQuietHours(let windowDescription):
+            let fmt = OBALoc(
+                "alarm_builder.quiet_hours_suppressed_fmt",
+                value: "This alarm falls during Quiet Hours (%@) and wasn't scheduled.",
+                comment: "Error shown when a rider tries to schedule an alarm whose notification time falls inside their configured Quiet Hours window. %@ is the formatted quiet hours time range."
+            )
+            return String.localizedStringWithFormat(fmt, windowDescription)
+        case .leadTimeUnavailable:
+            return OBALoc(
+                "alarm_builder.lead_time_unavailable",
+                value: "This vehicle is departing too soon for the selected reminder time.",
+                comment: "Error shown when a rider tries to schedule an alarm whose lead time is no longer available because the vehicle is departing now."
+            )
+        }
+    }
+}
+
 /// Manages the creation of `Alarm` objects. Shows the lead time picker as a `PromptCard`, then
 /// posts the alarm for the lead time the rider confirms.
 class AlarmBuilder: NSObject {
     private let arrivalDeparture: ArrivalDeparture
     private let application: Application
+    private let wallClock: WallClock
+    private let calendar: Calendar
 
     // MARK: - Delegate
 
@@ -69,17 +98,24 @@ class AlarmBuilder: NSObject {
         initialMinutes: Int? = nil,
         delegate: AlarmBuilderDelegate?,
         presenter: PromptCardPresenter = .shared,
-        dismissalTimeout: Duration = AlarmBuilder.defaultDismissalTimeout
+        dismissalTimeout: Duration = AlarmBuilder.defaultDismissalTimeout,
+        wallClock: WallClock = WallClock(),
+        calendar: Calendar = .current
     ) {
         self.arrivalDeparture = arrivalDeparture
         self.application = application
         self.delegate = delegate
         self.presenter = presenter
         self.dismissalTimeout = dismissalTimeout
+        self.wallClock = wallClock
+        self.calendar = calendar
         self.picker = AlarmTimePickerModel(
-            minutesUntilDeparture: arrivalDeparture.arrivalDepartureMinutes,
+            minutesUntilDeparture: arrivalDeparture.arrivalDepartureMinutes(from: wallClock.now),
             initialMinutes: initialMinutes ?? application.userDataStore.defaultAlarmLeadTimeMinutes,
-            userDefaults: application.userDefaults
+            userDefaults: application.userDefaults,
+            departureDate: arrivalDeparture.arrivalDepartureDate,
+            quietHoursPolicy: application.userDataStore.alarmQuietHoursPolicy,
+            calendar: calendar
         )
 
         super.init()
@@ -115,13 +151,17 @@ class AlarmBuilder: NSObject {
     }
 
     /// What Add Alarm does: posts the alarm for the lead time the wheel is on.
-    /// - Returns: The request, for tests to await; nil when there's no lead time to post.
+    /// - Returns: The request, for tests to await; nil when there's no valid lead time to post
+    ///   (including when the vehicle slipped into the departing-now window while the picker was open).
     @discardableResult
     func addAlarm() -> Task<Void, Never>? {
-        // No selectable lead time: the departure slipped inside a minute
-        // between the row rendering its alarm affordance and the user
-        // confirming the picker. Nothing to arm; the card just closes.
-        guard let minutes = picker.selectedMinutes else { return nil }
+        // Re-check against the current wall clock: the departure may have slipped
+        // inside the lead-time window or departing-now floor between opening the
+        // picker and tapping Add Alarm. Nothing to arm; the card just closes.
+        guard
+            let minutes = picker.selectedMinutes,
+            AlarmLeadTime.isValid(leadTimeMinutes: minutes, for: arrivalDeparture, at: wallClock.now)
+        else { return nil }
 
         return Task {
             await createAlarm(minutes: minutes)
@@ -199,6 +239,25 @@ class AlarmBuilder: NSObject {
 
         let arrivalDeparture = self.arrivalDeparture
 
+        if minutes < AlarmLeadTime.minimumMinutes {
+            await reportValidationError(AlarmBuilderError.leadTimeUnavailable)
+            return
+        }
+
+        let quietHours = application.userDataStore.alarmQuietHoursPolicy
+        let triggerDate = AlarmLeadTime.triggerDate(for: arrivalDeparture.arrivalDepartureDate, leadTimeMinutes: minutes)
+        if quietHours.contains(triggerDate, calendar: calendar) {
+            let window = quietHours.formattedWindow(calendar: calendar)
+            await reportValidationError(AlarmBuilderError.suppressedByQuietHours(windowDescription: window))
+            return
+        }
+        if !pushService.canSubmitAlarmRegistration(forTriggerDate: triggerDate) {
+            let policy = pushService.activeQuietHoursPolicy ?? quietHours
+            let window = policy.formattedWindow(calendar: calendar)
+            await reportValidationError(AlarmBuilderError.suppressedByQuietHours(windowDescription: window))
+            return
+        }
+
         LoadingOverlayPresenter.show()
 
         defer {
@@ -255,6 +314,20 @@ class AlarmBuilder: NSObject {
             return
         }
         delegate.alarmBuilder(self, alarmCreated: alarm)
+    }
+
+    /// Reports a pre-flight validation or quiet-hours error without hitting APNs or Obaco,
+    /// closing any open picker and resetting `isCreatingAlarm`.
+    private func reportValidationError(_ error: AlarmBuilderError) async {
+        defer {
+            closePicker()
+            isCreatingAlarm = false
+        }
+        guard let delegate else {
+            await application.displayError(error)
+            return
+        }
+        delegate.alarmBuilder(self, error: error)
     }
 
     /// Stores `alarm` when the page that would have recorded it has gone.

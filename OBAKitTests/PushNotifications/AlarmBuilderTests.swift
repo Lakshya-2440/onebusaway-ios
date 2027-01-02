@@ -448,4 +448,151 @@ final class AlarmBuilderTests: OBATestCase {
         let stillShowing = builder.isShowingPicker
         #expect(stillShowing)
     }
+
+    // MARK: - Lead-Time Presets, Departing-Now & Quiet Hours DND
+
+    @Test(arguments: [1, 5, 10, 15])
+    func `Picker pre-selects persisted default lead-time preset`(preset: Int) throws {
+        let app = try buildApp(MockDataLoader(testName: name))
+        app.userDataStore.defaultAlarmLeadTimeMinutes = preset
+
+        let builder = AlarmBuilder(arrivalDeparture: try upcomingDeparture(minutesAway: 30), application: app, delegate: nil)
+
+        #expect(builder.picker.selectedMinutes == preset)
+        #expect(builder.picker.availablePresets == [1, 5, 10, 15])
+    }
+
+    @Test func `Add Alarm refuses departing-now vehicle when TestClock advances into final minute`() throws {
+        let loader = MockDataLoader(testName: name)
+        let requests = stubAlarms(loader)
+        let app = try buildApp(loader)
+
+        let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let testClock = TestClock()
+        let wallClock = WallClock(referenceDate: baseDate, clock: testClock)
+        // Departure is 6 minutes + 30 seconds away so 5-minute preset is initially valid.
+        let departureTime = Int(baseDate.timeIntervalSinceReferenceDate) + 6 * 60 + 30
+        let departure = try Fixtures.arrivalDeparture(
+            predicted: false,
+            scheduledArrival: departureTime,
+            scheduledDeparture: departureTime
+        )
+
+        let builder = AlarmBuilder(
+            arrivalDeparture: departure,
+            application: app,
+            initialMinutes: 5,
+            delegate: nil,
+            wallClock: wallClock
+        )
+        #expect(builder.picker.selectedMinutes == 5)
+
+        // Vehicle slips to ~1.5 minutes away (departing now): addAlarm returns nil and posts nothing.
+        testClock.advance(bySeconds: 5 * 60)
+        let task = builder.addAlarm()
+
+        #expect(task == nil)
+        #expect(requests.bodies.isEmpty)
+    }
+
+    @Test func `Quiet Hours blocks Obaco push registration when trigger time falls inside overnight window`() async throws {
+        let loader = MockDataLoader(testName: name)
+        let requests = stubAlarms(loader)
+        let app = try buildApp(loader)
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+
+        app.userDataStore.alarmQuietHoursPolicy = AlarmQuietHoursPolicy(
+            isEnabled: true,
+            startHour: 22,
+            startMinute: 0,
+            endHour: 7,
+            endMinute: 0
+        )
+
+        // Departure at 22:10 UTC, 10-minute lead time -> fires at 22:00 (exact start boundary, suppressed).
+        let baseDate = try #require(calendar.date(from: DateComponents(year: 2027, month: 1, day: 15, hour: 21, minute: 45)))
+        let departureDate = try #require(calendar.date(from: DateComponents(year: 2027, month: 1, day: 15, hour: 22, minute: 10)))
+        let departureEpoch = Int(departureDate.timeIntervalSinceReferenceDate)
+        let departure = try Fixtures.arrivalDeparture(
+            predicted: false,
+            scheduledArrival: departureEpoch,
+            scheduledDeparture: departureEpoch
+        )
+
+        let testClock = TestClock()
+        let wallClock = WallClock(referenceDate: baseDate, clock: testClock)
+        let delegate = RecordingDelegate()
+        let builder = AlarmBuilder(
+            arrivalDeparture: departure,
+            application: app,
+            delegate: delegate,
+            wallClock: wallClock,
+            calendar: calendar
+        )
+
+        await builder.createAlarm(minutes: 10)
+
+        #expect(requests.bodies.isEmpty)
+        #expect(delegate.created.isEmpty)
+        #expect(delegate.errors.count == 1)
+        if case .suppressedByQuietHours? = delegate.errors.first as? AlarmBuilderError {
+            // Expected Quiet Hours suppression error
+        } else {
+            Issue.record("Expected AlarmBuilderError.suppressedByQuietHours, got \(String(describing: delegate.errors.first))")
+        }
+
+        // Choosing 15-minute lead time moves trigger to 21:55 (outside Quiet Hours) -> succeeds.
+        await builder.createAlarm(minutes: 15)
+        #expect(requests.bodies.count == 1)
+        #expect(delegate.created.count == 1)
+    }
+
+    @Test func `OBACloudPushService enforces Quiet Hours across exact 07:00 end boundary via AlarmBuilder`() async throws {
+        let loader = MockDataLoader(testName: name)
+        let requests = stubAlarms(loader)
+        let app = try buildApp(loader, withPushService: false)
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+
+        let cloudPush = OBACloudPushService()
+        cloudPush.calendar = calendar
+        cloudPush.quietHoursPolicyProvider = {
+            AlarmQuietHoursPolicy(isEnabled: true, startHour: 22, startMinute: 0, endHour: 7, endMinute: 0)
+        }
+        cloudPush.didRegisterForRemoteNotifications(withDeviceToken: Data([0xAA, 0xBB]))
+        app.pushService = PushService(serviceProvider: cloudPush, delegate: app)
+
+        // Departure at 07:05 UTC:
+        // - 6-minute lead time -> 06:59 trigger -> blocked by OBACloudPushService Quiet Hours
+        // - 5-minute lead time -> 07:00 trigger -> exact exclusive end -> allowed
+        let baseDate = try #require(calendar.date(from: DateComponents(year: 2027, month: 1, day: 16, hour: 6, minute: 40)))
+        let departureDate = try #require(calendar.date(from: DateComponents(year: 2027, month: 1, day: 16, hour: 7, minute: 5)))
+        let departureEpoch = Int(departureDate.timeIntervalSinceReferenceDate)
+        let departure = try Fixtures.arrivalDeparture(
+            predicted: false,
+            scheduledArrival: departureEpoch,
+            scheduledDeparture: departureEpoch
+        )
+
+        let wallClock = WallClock(referenceDate: baseDate, clock: TestClock())
+        let delegate = RecordingDelegate()
+        let builder = AlarmBuilder(
+            arrivalDeparture: departure,
+            application: app,
+            delegate: delegate,
+            wallClock: wallClock,
+            calendar: calendar
+        )
+
+        await builder.createAlarm(minutes: 6)
+        #expect(requests.bodies.isEmpty)
+        #expect(delegate.errors.count == 1)
+
+        await builder.createAlarm(minutes: 5)
+        #expect(requests.bodies.count == 1)
+        #expect(delegate.created.count == 1)
+    }
 }

@@ -227,6 +227,9 @@ final class StopViewModel {
     var alarmPermissionDenied: Bool { alarmsCoordinator.alarmPermissionDenied }
     var proximityAlert: ProximityAlert? { alarmsCoordinator.proximityAlert }
     var defaultAlarmLeadTime: Int { alarmsCoordinator.defaultAlarmLeadTime }
+    func setDefaultAlarmLeadTime(_ minutes: Int) { alarmsCoordinator.setDefaultAlarmLeadTime(minutes) }
+    var alarmQuietHoursPolicy: AlarmQuietHoursPolicy { alarmsCoordinator.alarmQuietHoursPolicy }
+    var isQuietHoursActive: Bool { alarmsCoordinator.isQuietHoursActive }
 
     var notificationAuthorizationStatus: () async -> UNAuthorizationStatus {
         get { alarmsCoordinator.notificationAuthorizationStatus }

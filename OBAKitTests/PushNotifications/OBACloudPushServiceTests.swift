@@ -208,4 +208,42 @@ final class OBACloudPushServiceTests: OBATestCase {
 
         #expect(receivedTokens == ["beef", "cafe"])
     }
+
+    // MARK: - Quiet Hours DND Policy
+
+    @Test func `Quiet hours overnight wrap enforces exact boundaries with TestClock`() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+
+        let start = try #require(calendar.date(from: DateComponents(year: 2027, month: 1, day: 15, hour: 21, minute: 59)))
+        let testClock = TestClock()
+        let policy = AlarmQuietHoursPolicy(isEnabled: true, startHour: 22, startMinute: 0, endHour: 7, endMinute: 0)
+
+        service.calendar = calendar
+        service.wallClock = WallClock(referenceDate: start, clock: testClock)
+        service.quietHoursPolicyProvider = { policy }
+
+        // 21:59 -> permitted, foreground banners enabled
+        #expect(!service.isQuietHoursActive())
+        #expect(service.canSubmitAlarmRegistration(forTriggerDate: service.wallClock.now))
+        #expect(service.foregroundPresentationOptions() == [.banner, .sound])
+
+        // 22:00 (exact start) -> suppressed
+        testClock.advance(bySeconds: 60)
+        #expect(service.isQuietHoursActive())
+        #expect(!service.canSubmitAlarmRegistration(forTriggerDate: service.wallClock.now))
+        #expect(service.foregroundPresentationOptions() == [])
+
+        // 06:59 next morning -> still suppressed
+        testClock.advance(bySeconds: 8 * 3600 + 59 * 60)
+        #expect(service.isQuietHoursActive())
+        #expect(!service.canSubmitAlarmRegistration(forTriggerDate: service.wallClock.now))
+        #expect(service.foregroundPresentationOptions() == [])
+
+        // 07:00 (exact end, exclusive) -> permitted again
+        testClock.advance(bySeconds: 60)
+        #expect(!service.isQuietHoursActive())
+        #expect(service.canSubmitAlarmRegistration(forTriggerDate: service.wallClock.now))
+        #expect(service.foregroundPresentationOptions() == [.banner, .sound])
+    }
 }

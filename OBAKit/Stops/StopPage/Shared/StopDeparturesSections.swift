@@ -82,6 +82,14 @@ struct StopDeparturesSections: View {
     /// Past control comes back when every departure has left.
     var isCondensed = false
 
+    /// Whether the stop has at least one departure eligible for alarms, surfacing
+    /// the quick lead-time preset chips beneath the list header.
+    var showsAlarmLeadTimePresets: Bool = false
+    /// Whether Quiet Hours DND is currently active.
+    var isQuietHoursActive: Bool = false
+    /// Persists a newly tapped default alarm lead-time preset.
+    var onSelectDefaultAlarmLeadTime: (Int) -> Void = { _ in }
+
     /// Moves VoiceOver focus to the empty-state message when a filter empties
     /// the list. Owned here rather than by either presentation: the row it
     /// targets is this view's, and both presentations want the same behaviour.
@@ -205,6 +213,16 @@ struct StopDeparturesSections: View {
                 .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
+
+                if showsAlarmLeadTimePresets {
+                    AlarmLeadTimePresetsBar(
+                        isQuietHoursActive: isQuietHoursActive,
+                        onSelectPreset: onSelectDefaultAlarmLeadTime
+                    )
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 2, trailing: 0))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
             }
         }
 

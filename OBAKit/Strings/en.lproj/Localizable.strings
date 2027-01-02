@@ -2713,3 +2713,42 @@
 "trip.transfer.comfortable_fmt" = "%d min transfer";
 "trip.transfer.tight_fmt" = "%d min tight transfer";
 "trip.transfer.missed" = "Missed connection";
+
+/* Error shown when a rider tries to schedule an alarm whose lead time is no longer available because the vehicle is departing now. */
+"alarm_builder.lead_time_unavailable" = "This vehicle is departing too soon for the selected reminder time.";
+
+/* Error shown when a rider tries to schedule an alarm whose notification time falls inside their configured Quiet Hours window. %@ is the formatted quiet hours time range. */
+"alarm_builder.quiet_hours_suppressed_fmt" = "This alarm falls during Quiet Hours (%@) and wasn't scheduled.";
+
+/* Accessibility label for the row of quick alarm lead-time preset chips in the Add Alarm picker. */
+"alarm_time_picker.presets_label" = "Quick presets";
+
+/* Inline warning on the Add Alarm card when the selected reminder time falls inside Quiet Hours. %@ is the formatted quiet hours time window. */
+"alarm_time_picker.quiet_hours_warning_fmt" = "Quiet Hours (%@) are active at this reminder time.";
+
+/* Settings > Alarms section > Default lead-time preset picker */
+"settings_controller.alarms_section.default_lead_time" = "Default lead time";
+
+/* Settings > Alarms section footer explaining default alarm lead time and Quiet Hours DND */
+"settings_controller.alarms_section.footer" = "Choose your default reminder lead time for departure alarms. During Quiet Hours, alarms whose reminder time falls inside the window won't be scheduled or alert.";
+
+/* Settings > Alarms section > Toggle enabling Quiet Hours Do-Not-Disturb policy for alarms */
+"settings_controller.alarms_section.quiet_hours" = "Quiet Hours";
+
+/* Settings > Alarms section > End time picker for Quiet Hours */
+"settings_controller.alarms_section.quiet_hours_end" = "End";
+
+/* Settings > Alarms section > Start time picker for Quiet Hours */
+"settings_controller.alarms_section.quiet_hours_start" = "Start";
+
+/* Settings > Alarms section title */
+"settings_controller.alarms_section.title" = "Alarms";
+
+/* VoiceOver container label for the default alarm lead-time quick chips on the Stop page. */
+"stop_page.alarm_presets.a11y_label" = "Default alarm lead time";
+
+/* Short label beside the default alarm lead-time quick chips on the Stop page. */
+"stop_page.alarm_presets.label" = "Alarm";
+
+/* Badge shown beside the alarm lead-time quick chips on the Stop page when Quiet Hours DND is currently active. */
+"stop_page.alarm_presets.quiet_hours_active" = "Quiet Hours on";

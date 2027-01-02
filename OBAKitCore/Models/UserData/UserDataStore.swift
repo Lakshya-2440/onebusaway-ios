@@ -148,11 +148,20 @@ public protocol UserDataStore:
     /// The source of the bike speed value (fixed fallback constant or synced).
     var bikeSpeedSource: BikeSpeedSource { get set }
 
-    // MARK: - Alarm Lead Time
+    // MARK: - Alarm Lead Time & Quiet Hours
 
-    /// The alarm lead time in minutes for one-tap alarms on the Stop page.
-    /// Adjustable per-alarm afterward.
-    var defaultAlarmLeadTimeMinutes: Int { get }
+    /// The user's preferred alarm lead time in minutes (`1...15`), used as the default
+    /// for one-tap alarms and pre-selected in the alarm picker.
+    var defaultAlarmLeadTimeMinutes: Int { get set }
+
+    /// Whether Quiet Hours Do-Not-Disturb enforcement is enabled for departure alarms.
+    var alarmQuietHoursEnabled: Bool { get set }
+
+    /// Inclusive start of Quiet Hours in minutes after midnight (`0..<1440`).
+    var alarmQuietHoursStartMinute: Int { get set }
+
+    /// Exclusive end of Quiet Hours in minutes after midnight (`0..<1440`).
+    var alarmQuietHoursEndMinute: Int { get set }
 }
 
 extension UserDataStore {
@@ -172,6 +181,23 @@ public extension UserDataStore {
     /// `bikeModeEnabled` themselves.
     var effectiveTravelVelocityMetersPerSecond: Double {
         bikeModeEnabled ? bikeSpeedMetersPerSecond : walkingSpeedMetersPerSecond
+    }
+
+    /// Composite Quiet Hours DND policy backed by `alarmQuietHoursEnabled`,
+    /// `alarmQuietHoursStartMinute`, and `alarmQuietHoursEndMinute`.
+    var alarmQuietHoursPolicy: AlarmQuietHoursPolicy {
+        get {
+            AlarmQuietHoursPolicy(
+                isEnabled: alarmQuietHoursEnabled,
+                startMinute: alarmQuietHoursStartMinute,
+                endMinute: alarmQuietHoursEndMinute
+            )
+        }
+        set {
+            alarmQuietHoursEnabled = newValue.isEnabled
+            alarmQuietHoursStartMinute = newValue.startMinute
+            alarmQuietHoursEndMinute = newValue.endMinute
+        }
     }
 }
 
@@ -216,7 +242,18 @@ public struct TripDelayThresholds: Equatable, Sendable {
 /// Canonical defaults for `UserDefaultsStore` configuration. Shared with OBAKit's UI
 /// so registered defaults and UI defaults remain synchronized.
 public enum UserDataStoreDefaults {
-    /// Default lead time in minutes for one-tap alarms on the Stop page.
+    /// Default lead time in minutes for departure alarms.
     /// Referenced by OBAKit's `AlarmLeadTime.defaultMinutes`.
     public static let alarmLeadTimeMinutes = 10
+
+    /// Valid customizable range for the default alarm lead time, in minutes.
+    public static let alarmLeadTimeRange = 1...15
+
+    /// Standard quick-select alarm lead-time presets, in minutes.
+    public static let alarmLeadTimePresets = [1, 5, 10, 15]
+
+    /// Clamps a requested default alarm lead time into `alarmLeadTimeRange`.
+    public static func clampedAlarmLeadTimeMinutes(_ minutes: Int) -> Int {
+        min(max(minutes, alarmLeadTimeRange.lowerBound), alarmLeadTimeRange.upperBound)
+    }
 }

@@ -10,6 +10,7 @@
 import Foundation
 import Testing
 @testable import OBAKit
+@testable import OBAKitCore
 
 /// The Add Alarm card's choices: which lead times it offers, which one it starts on, and the
 /// Track on Lock Screen switch. What Add Alarm then posts is in `AlarmBuilderTests`.
@@ -107,5 +108,54 @@ final class AlarmTimePickerModelTests: OBATestCase {
     @Test func `One minute reads in the singular`() {
         #expect(AlarmTimePickerModel.label(forMinutes: 1) == "1 minute")
         #expect(AlarmTimePickerModel.label(forMinutes: 2) == "2 minutes")
+    }
+
+    // MARK: - Quick Presets & Quiet Hours
+
+    @Test func `Quick presets filter cleanly against departure horizon`() {
+        #expect(makeModel(minutesAway: 30).availablePresets == [1, 5, 10, 15])
+        #expect(makeModel(minutesAway: 11).availablePresets == [1, 5, 10])
+        #expect(makeModel(minutesAway: 6).availablePresets == [1, 5])
+        #expect(makeModel(minutesAway: 2).availablePresets == [1])
+        #expect(makeModel(minutesAway: 1).availablePresets.isEmpty)
+    }
+
+    @Test func `Selecting an available preset updates selectedMinutes and ignores unavailable presets`() {
+        let model = makeModel(minutesAway: 8, initialMinutes: 5)
+        #expect(model.selectedMinutes == 5)
+
+        model.selectPreset(1)
+        #expect(model.selectedMinutes == 1)
+
+        // 10 is unavailable for an 8-minute departure; selection stays at 1.
+        model.selectPreset(10)
+        #expect(model.selectedMinutes == 1)
+    }
+
+    @Test func `Picker surfaces Quiet Hours warning only when trigger time falls inside overnight window`() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+
+        // Departure at 22:10 UTC, Quiet Hours 22:00 - 07:00.
+        let departureDate = try #require(calendar.date(from: DateComponents(year: 2027, month: 1, day: 15, hour: 22, minute: 10)))
+        let policy = AlarmQuietHoursPolicy(isEnabled: true, startHour: 22, startMinute: 0, endHour: 7, endMinute: 0)
+
+        let model = AlarmTimePickerModel(
+            minutesUntilDeparture: 30,
+            initialMinutes: 10,
+            userDefaults: userDefaults,
+            departureDate: departureDate,
+            quietHoursPolicy: policy,
+            calendar: calendar
+        )
+
+        // 10-minute lead time -> 22:00 (inclusive start boundary) -> inside Quiet Hours.
+        #expect(model.isSelectedTimeInQuietHours)
+        #expect(model.quietHoursWarningText != nil)
+
+        // 15-minute lead time -> 21:55 -> outside Quiet Hours.
+        model.selectPreset(15)
+        #expect(!model.isSelectedTimeInQuietHours)
+        #expect(model.quietHoursWarningText == nil)
     }
 }

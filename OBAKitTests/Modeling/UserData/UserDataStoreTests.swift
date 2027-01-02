@@ -453,19 +453,56 @@ final class UserDefaultsStoreTests: OBATestCase {
         expectClose(self.userDefaultsStore.effectiveTravelVelocityMetersPerSecond, 5.0)
     }
 
-    // MARK: - Default Alarm Lead Time
+    // MARK: - Default Alarm Lead Time & Quiet Hours
 
-    @Test func `Default alarm lead time is 10 minutes`() {
+    @Test func `Default alarm lead time defaults to 10 minutes`() {
         #expect(self.userDefaultsStore.defaultAlarmLeadTimeMinutes == 10)
+        #expect(UserDefaultsStore.defaultAlarmLeadTimeMinutesKey == "defaultAlarmLeadTimeMinutes")
     }
 
-    @Test func `Default alarm lead time ignores and clears legacy stored value`() {
-        userDefaults.set(2, forKey: "UserDataStore.defaultAlarmLeadTimeMinutes")
+    @Test(arguments: [1, 5, 10, 15])
+    func `Default alarm lead time preset persists across relaunch`(preset: Int) {
+        userDefaultsStore.defaultAlarmLeadTimeMinutes = preset
+        #expect(userDefaultsStore.defaultAlarmLeadTimeMinutes == preset)
 
-        let newStore = UserDefaultsStore(userDefaults: userDefaults)
+        let relaunched = UserDefaultsStore(userDefaults: userDefaults)
+        #expect(relaunched.defaultAlarmLeadTimeMinutes == preset)
+        #expect(userDefaults.integer(forKey: UserDefaultsStore.defaultAlarmLeadTimeMinutesKey) == preset)
+    }
 
-        #expect(newStore.defaultAlarmLeadTimeMinutes == 10)
-        #expect(self.userDefaults.object(forKey: "UserDataStore.defaultAlarmLeadTimeMinutes") == nil)
+    @Test func `Default alarm lead time clamps out-of-range writes and reads`() {
+        userDefaultsStore.defaultAlarmLeadTimeMinutes = 0
+        #expect(userDefaultsStore.defaultAlarmLeadTimeMinutes == 1)
+
+        userDefaultsStore.defaultAlarmLeadTimeMinutes = 45
+        #expect(userDefaultsStore.defaultAlarmLeadTimeMinutes == 15)
+
+        userDefaults.set(-5, forKey: UserDefaultsStore.defaultAlarmLeadTimeMinutesKey)
+        #expect(userDefaultsStore.defaultAlarmLeadTimeMinutes == 1)
+
+        userDefaults.set(99, forKey: UserDefaultsStore.defaultAlarmLeadTimeMinutesKey)
+        #expect(userDefaultsStore.defaultAlarmLeadTimeMinutes == 15)
+    }
+
+    @Test func `Alarm quiet hours policy defaults to disabled 22:00 to 07:00`() {
+        let policy = userDefaultsStore.alarmQuietHoursPolicy
+        #expect(!policy.isEnabled)
+        #expect(policy.startMinute == 22 * 60)
+        #expect(policy.endMinute == 7 * 60)
+        #expect(policy.wrapsOvernight)
+    }
+
+    @Test func `Alarm quiet hours policy persists across relaunch and normalizes minutes`() {
+        let custom = AlarmQuietHoursPolicy(isEnabled: true, startHour: 23, startMinute: 15, endHour: 6, endMinute: 45)
+        userDefaultsStore.alarmQuietHoursPolicy = custom
+
+        let relaunched = UserDefaultsStore(userDefaults: userDefaults)
+        #expect(relaunched.alarmQuietHoursPolicy == custom)
+
+        userDefaultsStore.alarmQuietHoursStartMinute = -30
+        userDefaultsStore.alarmQuietHoursEndMinute = 1500
+        #expect(userDefaultsStore.alarmQuietHoursStartMinute == 23 * 60 + 30)
+        #expect(userDefaultsStore.alarmQuietHoursEndMinute == 60)
     }
 
 

@@ -2589,3 +2589,42 @@
 "trip.transfer.comfortable_fmt" = "%d 分钟换乘";
 "trip.transfer.tight_fmt" = "%d 分钟紧张换乘";
 "trip.transfer.missed" = "错过换乘";
+
+/* Error shown when a rider tries to schedule an alarm whose lead time is no longer available because the vehicle is departing now. */
+"alarm_builder.lead_time_unavailable" = "该车辆即将发车，无法使用所选提前提醒时间。";
+
+/* Error shown when a rider tries to schedule an alarm whose notification time falls inside their configured Quiet Hours window. %@ is the formatted quiet hours time range. */
+"alarm_builder.quiet_hours_suppressed_fmt" = "此闹钟处于勿扰时段（%@）内，未安排提醒。";
+
+/* Accessibility label for the row of quick alarm lead-time preset chips in the Add Alarm picker. */
+"alarm_time_picker.presets_label" = "快速预设";
+
+/* Inline warning on the Add Alarm card when the selected reminder time falls inside Quiet Hours. %@ is the formatted quiet hours time window. */
+"alarm_time_picker.quiet_hours_warning_fmt" = "此提醒时间处于勿扰时段（%@）内。";
+
+/* Settings > Alarms section > Default lead-time preset picker */
+"settings_controller.alarms_section.default_lead_time" = "默认提前时间";
+
+/* Settings > Alarms section footer explaining default alarm lead time and Quiet Hours DND */
+"settings_controller.alarms_section.footer" = "选择发车闹钟的默认提前提醒时间。在勿扰时段内，提醒时间落在该时间窗口内的闹钟不会被安排或发出提醒。";
+
+/* Settings > Alarms section > Toggle enabling Quiet Hours Do-Not-Disturb policy for alarms */
+"settings_controller.alarms_section.quiet_hours" = "勿扰时段";
+
+/* Settings > Alarms section > End time picker for Quiet Hours */
+"settings_controller.alarms_section.quiet_hours_end" = "结束";
+
+/* Settings > Alarms section > Start time picker for Quiet Hours */
+"settings_controller.alarms_section.quiet_hours_start" = "开始";
+
+/* Settings > Alarms section title */
+"settings_controller.alarms_section.title" = "闹钟";
+
+/* VoiceOver container label for the default alarm lead-time quick chips on the Stop page. */
+"stop_page.alarm_presets.a11y_label" = "默认闹钟提前时间";
+
+/* Short label beside the default alarm lead-time quick chips on the Stop page. */
+"stop_page.alarm_presets.label" = "闹钟";
+
+/* Badge shown beside the alarm lead-time quick chips on the Stop page when Quiet Hours DND is currently active. */
+"stop_page.alarm_presets.quiet_hours_active" = "勿扰已开启";

@@ -89,6 +89,12 @@ final class SettingsViewModel {
         showsRegionTimeZone = store.showRegionTimeZone
         delayThresholds = application.tripDelayThresholds
 
+        defaultAlarmLeadTimeMinutes = Self.nearestAlarmLeadTimePreset(to: store.defaultAlarmLeadTimeMinutes)
+        let quietHours = store.alarmQuietHoursPolicy
+        alarmQuietHoursEnabled = quietHours.isEnabled
+        alarmQuietHoursStartMinute = quietHours.startMinute
+        alarmQuietHoursEndMinute = quietHours.endMinute
+
         usesMapPanelExperience = MapPanelAvailability.isEnabled(userDefaults: defaults)
         clustersStops = defaults.bool(forKey: FeatureFlags.clustersStopsKey)
         estimatesVehiclePositions = FeatureFlags.isVehicleEstimationEnabled(userDefaults: defaults)
@@ -197,6 +203,56 @@ final class SettingsViewModel {
             guard showsRegionTimeZone != oldValue else { return }
             application.setShowRegionTimeZone(showsRegionTimeZone)
         }
+    }
+
+    // MARK: - Alarms & Quiet Hours
+
+    var defaultAlarmLeadTimeMinutes: Int {
+        didSet {
+            application.userDataStore.defaultAlarmLeadTimeMinutes = defaultAlarmLeadTimeMinutes
+        }
+    }
+
+    var alarmQuietHoursEnabled: Bool {
+        didSet {
+            application.userDataStore.alarmQuietHoursEnabled = alarmQuietHoursEnabled
+        }
+    }
+
+    var alarmQuietHoursStartMinute: Int {
+        didSet {
+            let normalized = AlarmQuietHoursPolicy.normalizeMinute(alarmQuietHoursStartMinute)
+            if normalized != alarmQuietHoursStartMinute {
+                alarmQuietHoursStartMinute = normalized
+                return
+            }
+            application.userDataStore.alarmQuietHoursStartMinute = normalized
+        }
+    }
+
+    var alarmQuietHoursEndMinute: Int {
+        didSet {
+            let normalized = AlarmQuietHoursPolicy.normalizeMinute(alarmQuietHoursEndMinute)
+            if normalized != alarmQuietHoursEndMinute {
+                alarmQuietHoursEndMinute = normalized
+                return
+            }
+            application.userDataStore.alarmQuietHoursEndMinute = normalized
+        }
+    }
+
+    var alarmQuietHoursStartDate: Date {
+        get { AlarmQuietHoursPolicy.date(forMinuteOfDay: alarmQuietHoursStartMinute) }
+        set { alarmQuietHoursStartMinute = AlarmQuietHoursPolicy.minuteOfDay(from: newValue) }
+    }
+
+    var alarmQuietHoursEndDate: Date {
+        get { AlarmQuietHoursPolicy.date(forMinuteOfDay: alarmQuietHoursEndMinute) }
+        set { alarmQuietHoursEndMinute = AlarmQuietHoursPolicy.minuteOfDay(from: newValue) }
+    }
+
+    private static func nearestAlarmLeadTimePreset(to minutes: Int) -> Int {
+        AlarmLeadTime.presets.min { abs($0 - minutes) < abs($1 - minutes) } ?? AlarmLeadTime.defaultMinutes
     }
 
     // MARK: - Layout and Experimental

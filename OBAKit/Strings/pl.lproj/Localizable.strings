@@ -2589,3 +2589,42 @@
 "trip.transfer.comfortable_fmt" = "Przesiadka za %d min";
 "trip.transfer.tight_fmt" = "Krótka przesiadka: %d min";
 "trip.transfer.missed" = "Utracona przesiadka";
+
+/* Error shown when a rider tries to schedule an alarm whose lead time is no longer available because the vehicle is departing now. */
+"alarm_builder.lead_time_unavailable" = "Ten pojazd odjeżdża zbyt wcześnie dla wybranego czasu przypomnienia.";
+
+/* Error shown when a rider tries to schedule an alarm whose notification time falls inside their configured Quiet Hours window. %@ is the formatted quiet hours time range. */
+"alarm_builder.quiet_hours_suppressed_fmt" = "Ten alarm przypada w godzinach ciszy (%@) i nie został ustawiony.";
+
+/* Accessibility label for the row of quick alarm lead-time preset chips in the Add Alarm picker. */
+"alarm_time_picker.presets_label" = "Szybkie ustawienia";
+
+/* Inline warning on the Add Alarm card when the selected reminder time falls inside Quiet Hours. %@ is the formatted quiet hours time window. */
+"alarm_time_picker.quiet_hours_warning_fmt" = "Godziny ciszy (%@) są aktywne o tej godzinie przypomnienia.";
+
+/* Settings > Alarms section > Default lead-time preset picker */
+"settings_controller.alarms_section.default_lead_time" = "Domyślne wyprzedzenie";
+
+/* Settings > Alarms section footer explaining default alarm lead time and Quiet Hours DND */
+"settings_controller.alarms_section.footer" = "Wybierz domyślne wyprzedzenie przypomnień dla alarmów odjazdu. W godzinach ciszy alarmy przypadające w tym przedziale nie zostaną zaplanowane ani nie zadzwonią.";
+
+/* Settings > Alarms section > Toggle enabling Quiet Hours Do-Not-Disturb policy for alarms */
+"settings_controller.alarms_section.quiet_hours" = "Godziny ciszy";
+
+/* Settings > Alarms section > End time picker for Quiet Hours */
+"settings_controller.alarms_section.quiet_hours_end" = "Koniec";
+
+/* Settings > Alarms section > Start time picker for Quiet Hours */
+"settings_controller.alarms_section.quiet_hours_start" = "Początek";
+
+/* Settings > Alarms section title */
+"settings_controller.alarms_section.title" = "Alarmy";
+
+/* VoiceOver container label for the default alarm lead-time quick chips on the Stop page. */
+"stop_page.alarm_presets.a11y_label" = "Domyślne wyprzedzenie alarmu";
+
+/* Short label beside the default alarm lead-time quick chips on the Stop page. */
+"stop_page.alarm_presets.label" = "Alarmy";
+
+/* Badge shown beside the alarm lead-time quick chips on the Stop page when Quiet Hours DND is currently active. */
+"stop_page.alarm_presets.quiet_hours_active" = "Cisza włączona";

@@ -52,7 +52,9 @@ private final class FakeStopEnvironment: StopViewModelEnvironment {
     func deleteAlarm(_ alarm: Alarm) { userAlarms.removeAll { $0 === alarm } }
     func deleteExpiredAlarms() {}
     func recordRecentStop(_ stop: Stop, region: Region) {}
-    var defaultAlarmLeadTimeMinutes: Int { 10 }
+    var defaultAlarmLeadTimeMinutes: Int = 10
+    func setDefaultAlarmLeadTimeMinutes(_ minutes: Int) { defaultAlarmLeadTimeMinutes = minutes }
+    var alarmQuietHoursPolicy: AlarmQuietHoursPolicy = .disabled
     var walkingSpeedMetersPerSecond: CLLocationSpeed { 1.4 }
     var bikeSpeedMetersPerSecond: CLLocationSpeed { 4.2 }
     var effectiveTravelVelocityMetersPerSecond: CLLocationSpeed { bikeModeEnabled ? 4.2 : 1.4 }
@@ -423,5 +425,15 @@ final class StopDeparturesBuilderTests: OBATestCase {
         confirm?()
 
         #expect(state.donationHidden)
+    }
+
+    @Test func `Selecting a default alarm lead-time preset updates the environment`() {
+        let viewModel = makeViewModel()
+        let list = sections(viewModel)
+
+        list.onSelectDefaultAlarmLeadTime(5)
+
+        #expect(environment.defaultAlarmLeadTimeMinutes == 5)
+        #expect(viewModel.defaultAlarmLeadTime == 5)
     }
 }

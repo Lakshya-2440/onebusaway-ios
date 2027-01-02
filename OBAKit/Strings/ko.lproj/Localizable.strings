@@ -2589,3 +2589,42 @@
 "trip.transfer.comfortable_fmt" = "환승 %d분";
 "trip.transfer.tight_fmt" = "촉박한 환승 %d분";
 "trip.transfer.missed" = "연결편을 놓쳤습니다";
+
+/* Error shown when a rider tries to schedule an alarm whose lead time is no longer available because the vehicle is departing now. */
+"alarm_builder.lead_time_unavailable" = "선택한 알림 시간에 비해 차량 출발이 너무 임박했습니다.";
+
+/* Error shown when a rider tries to schedule an alarm whose notification time falls inside their configured Quiet Hours window. %@ is the formatted quiet hours time range. */
+"alarm_builder.quiet_hours_suppressed_fmt" = "이 알람은 방해 금지 시간(%@)에 해당하여 예약되지 않았습니다.";
+
+/* Accessibility label for the row of quick alarm lead-time preset chips in the Add Alarm picker. */
+"alarm_time_picker.presets_label" = "빠른 프리셋";
+
+/* Inline warning on the Add Alarm card when the selected reminder time falls inside Quiet Hours. %@ is the formatted quiet hours time window. */
+"alarm_time_picker.quiet_hours_warning_fmt" = "이 알림 시간에는 방해 금지 시간(%@)이 활성화되어 있습니다.";
+
+/* Settings > Alarms section > Default lead-time preset picker */
+"settings_controller.alarms_section.default_lead_time" = "기본 알림 시간";
+
+/* Settings > Alarms section footer explaining default alarm lead time and Quiet Hours DND */
+"settings_controller.alarms_section.footer" = "출발 알람의 기본 미리 알림 시간을 선택하세요. 방해 금지 시간 동안 해당 시간대에 포함되는 알람은 예약되거나 울리지 않습니다.";
+
+/* Settings > Alarms section > Toggle enabling Quiet Hours Do-Not-Disturb policy for alarms */
+"settings_controller.alarms_section.quiet_hours" = "방해 금지 시간";
+
+/* Settings > Alarms section > End time picker for Quiet Hours */
+"settings_controller.alarms_section.quiet_hours_end" = "종료";
+
+/* Settings > Alarms section > Start time picker for Quiet Hours */
+"settings_controller.alarms_section.quiet_hours_start" = "시작";
+
+/* Settings > Alarms section title */
+"settings_controller.alarms_section.title" = "알람";
+
+/* VoiceOver container label for the default alarm lead-time quick chips on the Stop page. */
+"stop_page.alarm_presets.a11y_label" = "기본 알람 미리 알림 시간";
+
+/* Short label beside the default alarm lead-time quick chips on the Stop page. */
+"stop_page.alarm_presets.label" = "알람";
+
+/* Badge shown beside the alarm lead-time quick chips on the Stop page when Quiet Hours DND is currently active. */
+"stop_page.alarm_presets.quiet_hours_active" = "방해 금지 켜짐";

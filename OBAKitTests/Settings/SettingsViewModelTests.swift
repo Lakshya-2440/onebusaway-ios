@@ -257,4 +257,30 @@ final class SettingsViewModelTests: OBATestCase {
 
         #expect(!makeViewModel().mapLayers.contains { $0.id == "stub" })
     }
+
+    // MARK: - Alarms & Quiet Hours
+
+    @Test(arguments: [1, 5, 10, 15])
+    func `Default alarm lead-time preset persists through SettingsViewModel`(preset: Int) {
+        let vm = makeViewModel()
+        vm.defaultAlarmLeadTimeMinutes = preset
+
+        #expect(application.userDataStore.defaultAlarmLeadTimeMinutes == preset)
+        #expect(makeViewModel().defaultAlarmLeadTimeMinutes == preset)
+    }
+
+    @Test func `Quiet Hours settings persist through SettingsViewModel`() throws {
+        let vm = makeViewModel()
+        #expect(!vm.alarmQuietHoursEnabled)
+
+        vm.alarmQuietHoursEnabled = true
+        vm.alarmQuietHoursStartMinute = 22 * 60 + 30
+        vm.alarmQuietHoursEndMinute = 6 * 60 + 45
+
+        let restored = makeViewModel()
+        #expect(restored.alarmQuietHoursEnabled)
+        #expect(restored.alarmQuietHoursStartMinute == 22 * 60 + 30)
+        #expect(restored.alarmQuietHoursEndMinute == 6 * 60 + 45)
+        #expect(application.userDataStore.alarmQuietHoursPolicy.wrapsOvernight)
+    }
 }

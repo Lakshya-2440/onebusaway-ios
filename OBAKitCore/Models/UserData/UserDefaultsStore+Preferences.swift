@@ -320,9 +320,61 @@ extension UserDefaultsStore {
         }
     }
 
-    // MARK: - Alarm Lead Time
+    // MARK: - Alarm Lead Time & Quiet Hours
 
     public var defaultAlarmLeadTimeMinutes: Int {
-        UserDataStoreDefaults.alarmLeadTimeMinutes
+        get {
+            guard userDefaults.object(forKey: UserDefaultsKeys.defaultAlarmLeadTimeMinutes) != nil else {
+                return UserDataStoreDefaults.alarmLeadTimeMinutes
+            }
+            return UserDataStoreDefaults.clampedAlarmLeadTimeMinutes(
+                userDefaults.integer(forKey: UserDefaultsKeys.defaultAlarmLeadTimeMinutes)
+            )
+        }
+        set {
+            userDefaults.set(
+                UserDataStoreDefaults.clampedAlarmLeadTimeMinutes(newValue),
+                forKey: UserDefaultsKeys.defaultAlarmLeadTimeMinutes
+            )
+        }
+    }
+
+    public var alarmQuietHoursEnabled: Bool {
+        get { userDefaults.bool(forKey: UserDefaultsKeys.alarmQuietHoursEnabled) }
+        set { userDefaults.set(newValue, forKey: UserDefaultsKeys.alarmQuietHoursEnabled) }
+    }
+
+    public var alarmQuietHoursStartMinute: Int {
+        get {
+            guard userDefaults.object(forKey: UserDefaultsKeys.alarmQuietHoursStartMinute) != nil else {
+                return AlarmQuietHoursPolicy.defaultStartMinute
+            }
+            return AlarmQuietHoursPolicy.normalizeMinute(
+                userDefaults.integer(forKey: UserDefaultsKeys.alarmQuietHoursStartMinute)
+            )
+        }
+        set {
+            userDefaults.set(
+                AlarmQuietHoursPolicy.normalizeMinute(newValue),
+                forKey: UserDefaultsKeys.alarmQuietHoursStartMinute
+            )
+        }
+    }
+
+    public var alarmQuietHoursEndMinute: Int {
+        get {
+            guard userDefaults.object(forKey: UserDefaultsKeys.alarmQuietHoursEndMinute) != nil else {
+                return AlarmQuietHoursPolicy.defaultEndMinute
+            }
+            return AlarmQuietHoursPolicy.normalizeMinute(
+                userDefaults.integer(forKey: UserDefaultsKeys.alarmQuietHoursEndMinute)
+            )
+        }
+        set {
+            userDefaults.set(
+                AlarmQuietHoursPolicy.normalizeMinute(newValue),
+                forKey: UserDefaultsKeys.alarmQuietHoursEndMinute
+            )
+        }
     }
 }

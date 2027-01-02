@@ -53,6 +53,12 @@ final class StopAlarmsCoordinator {
         await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
 
+    /// Wall clock used for departing-now and Quiet Hours evaluation. Injectable in tests via `TestClock`.
+    @ObservationIgnored var wallClock: WallClock = WallClock()
+
+    /// Calendar used for Quiet Hours evaluation.
+    @ObservationIgnored var calendar: Calendar = .current
+
     @ObservationIgnored private let environment: any StopViewModelEnvironment
     @ObservationIgnored private let stopID: StopID
     @ObservationIgnored private let departuresProvider: () -> [ArrivalDeparture]?
@@ -126,6 +132,18 @@ final class StopAlarmsCoordinator {
         environment.defaultAlarmLeadTimeMinutes
     }
 
+    func setDefaultAlarmLeadTime(_ minutes: Int) {
+        environment.setDefaultAlarmLeadTimeMinutes(AlarmLeadTime.clampedDefault(minutes))
+    }
+
+    var alarmQuietHoursPolicy: AlarmQuietHoursPolicy {
+        environment.alarmQuietHoursPolicy
+    }
+
+    var isQuietHoursActive: Bool {
+        environment.alarmQuietHoursPolicy.isActive(using: wallClock, calendar: calendar)
+    }
+
     func alarm(for arrivalDeparture: ArrivalDeparture) -> Alarm? {
         alarmsByDepartureID[arrivalDeparture.id]
     }
@@ -148,7 +166,7 @@ final class StopAlarmsCoordinator {
             environment.obacoFeatureStatus == .running,
             environment.pushFeatureStatus == .running
         else { return false }
-        return AlarmLeadTime.canSchedule(for: arrivalDeparture)
+        return AlarmLeadTime.canSchedule(for: arrivalDeparture, at: wallClock.now)
     }
 
     func recordAlarmCreated(_ alarm: Alarm) {
@@ -174,8 +192,29 @@ final class StopAlarmsCoordinator {
             let obacoService = environment.obacoService,
             let pushService = environment.pushService,
             let region = environment.currentRegion,
-            let minutes = AlarmLeadTime.clamped(leadTimeMinutes, minutesUntilDeparture: arrivalDeparture.arrivalDepartureMinutes)
+            let minutes = AlarmLeadTime.clamped(
+                leadTimeMinutes,
+                minutesUntilDeparture: arrivalDeparture.arrivalDepartureMinutes(from: wallClock.now)
+            )
         else { return }
+
+        let quietHours = environment.alarmQuietHoursPolicy
+        let triggerDate = AlarmLeadTime.triggerDate(for: arrivalDeparture.arrivalDepartureDate, leadTimeMinutes: minutes)
+        if quietHours.contains(triggerDate, calendar: calendar) {
+            let window = quietHours.formattedWindow(calendar: calendar)
+            let error = AlarmBuilderError.suppressedByQuietHours(windowDescription: window)
+            alarmError = error
+            alarmErrorBroadcaster.send(error)
+            return
+        }
+        if !pushService.canSubmitAlarmRegistration(forTriggerDate: triggerDate) {
+            let policy = pushService.activeQuietHoursPolicy ?? quietHours
+            let window = policy.formattedWindow(calendar: calendar)
+            let error = AlarmBuilderError.suppressedByQuietHours(windowDescription: window)
+            alarmError = error
+            alarmErrorBroadcaster.send(error)
+            return
+        }
 
         alarmSetsInFlight.insert(arrivalDeparture.id)
         defer { alarmSetsInFlight.remove(arrivalDeparture.id) }

@@ -2589,3 +2589,42 @@
 "trip.transfer.comfortable_fmt" = "Cambio in %d min";
 "trip.transfer.tight_fmt" = "Cambio stretto in %d min";
 "trip.transfer.missed" = "Coincidenza persa";
+
+/* Error shown when a rider tries to schedule an alarm whose lead time is no longer available because the vehicle is departing now. */
+"alarm_builder.lead_time_unavailable" = "Questo veicolo parte troppo presto per l'anticipo selezionato.";
+
+/* Error shown when a rider tries to schedule an alarm whose notification time falls inside their configured Quiet Hours window. %@ is the formatted quiet hours time range. */
+"alarm_builder.quiet_hours_suppressed_fmt" = "Questa sveglia cade nelle ore silenziose (%@) e non è stata programmata.";
+
+/* Accessibility label for the row of quick alarm lead-time preset chips in the Add Alarm picker. */
+"alarm_time_picker.presets_label" = "Scelte rapide";
+
+/* Inline warning on the Add Alarm card when the selected reminder time falls inside Quiet Hours. %@ is the formatted quiet hours time window. */
+"alarm_time_picker.quiet_hours_warning_fmt" = "Le ore silenziose (%@) sono attive a quest'ora di promemoria.";
+
+/* Settings > Alarms section > Default lead-time preset picker */
+"settings_controller.alarms_section.default_lead_time" = "Anticipo predefinito";
+
+/* Settings > Alarms section footer explaining default alarm lead time and Quiet Hours DND */
+"settings_controller.alarms_section.footer" = "Scegli l'anticipo predefinito per le sveglie di partenza. Durante le ore silenziose, le sveglie il cui avviso cade nell'intervallo non verranno programmate né suoneranno.";
+
+/* Settings > Alarms section > Toggle enabling Quiet Hours Do-Not-Disturb policy for alarms */
+"settings_controller.alarms_section.quiet_hours" = "Ore silenziose";
+
+/* Settings > Alarms section > End time picker for Quiet Hours */
+"settings_controller.alarms_section.quiet_hours_end" = "Fine";
+
+/* Settings > Alarms section > Start time picker for Quiet Hours */
+"settings_controller.alarms_section.quiet_hours_start" = "Inizio";
+
+/* Settings > Alarms section title */
+"settings_controller.alarms_section.title" = "Sveglie";
+
+/* VoiceOver container label for the default alarm lead-time quick chips on the Stop page. */
+"stop_page.alarm_presets.a11y_label" = "Anticipo predefinito della sveglia";
+
+/* Short label beside the default alarm lead-time quick chips on the Stop page. */
+"stop_page.alarm_presets.label" = "Sveglia";
+
+/* Badge shown beside the alarm lead-time quick chips on the Stop page when Quiet Hours DND is currently active. */
+"stop_page.alarm_presets.quiet_hours_active" = "Ore silenziose attive";

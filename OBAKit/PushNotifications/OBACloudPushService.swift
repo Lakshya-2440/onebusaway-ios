@@ -23,7 +23,7 @@ import OBAKitCore
 /// forward its `application(_:didRegisterForRemoteNotificationsWithDeviceToken:)` and
 /// `application(_:didFailToRegisterForRemoteNotificationsWithError:)` callbacks to this object.
 @objc(OBACloudPushService)
-public class OBACloudPushService: NSObject, PushServicePushIDErrorReporting {
+public class OBACloudPushService: NSObject, PushServicePushIDErrorReporting, PushServiceQuietHoursValidating {
     /// Called when a push notification is received. Set by ``PushService`` during initialization.
     ///
     /// Setting it delivers any notification tap that arrived before it was set.
@@ -44,6 +44,16 @@ public class OBACloudPushService: NSObject, PushServicePushIDErrorReporting {
 
     /// Called with the hex token on every successful APNs registration. Set by ``PushService`` during initialization.
     public var deviceTokenUpdatedHandler: PushServiceDeviceTokenCallback?
+
+    /// Supplies the rider's active Quiet Hours DND policy. Wired by ``Application`` from
+    /// ``UserDataStore/alarmQuietHoursPolicy``; defaults to `.disabled`.
+    public var quietHoursPolicyProvider: () -> AlarmQuietHoursPolicy = { .disabled }
+
+    /// Wall clock used when evaluating Quiet Hours DND. Replaceable in tests via ``WallClock`` + `TestClock`.
+    public var wallClock: WallClock = WallClock()
+
+    /// Calendar used when mapping dates to local minutes-of-day for Quiet Hours DND.
+    public var calendar: Calendar = .current
 
     /// The hex-encoded APNs device token, or `nil` if the device has not yet registered.
     private var deviceToken: String?
@@ -197,18 +207,42 @@ public class OBACloudPushService: NSObject, PushServicePushIDErrorReporting {
         }
     }
 
+    // MARK: - Quiet Hours DND Policy
+
+    /// The active Quiet Hours policy returned by ``quietHoursPolicyProvider``.
+    public var activeQuietHoursPolicy: AlarmQuietHoursPolicy {
+        quietHoursPolicyProvider()
+    }
+
+    /// Returns `true` when the active Quiet Hours policy covers `date` (defaults to `wallClock.now`).
+    public func isQuietHoursActive(at date: Date? = nil) -> Bool {
+        activeQuietHoursPolicy.contains(date ?? wallClock.now, calendar: calendar)
+    }
+
+    /// Returns `true` when an alarm scheduled to fire at `triggerDate` is permitted under Quiet Hours DND.
+    public func canSubmitAlarmRegistration(forTriggerDate triggerDate: Date) -> Bool {
+        !isQuietHoursActive(at: triggerDate)
+    }
+
+    /// Presentation options for foreground notifications at `date` (defaults to `wallClock.now`).
+    /// Suppresses foreground banner and sound while Quiet Hours DND is active.
+    func foregroundPresentationOptions(at date: Date? = nil) -> UNNotificationPresentationOptions {
+        isQuietHoursActive(at: date) ? [] : [.banner, .sound]
+    }
+
 }
 
 // MARK: - UNUserNotificationCenterDelegate
 
 extension OBACloudPushService: UNUserNotificationCenterDelegate {
-    /// Displays notifications as a banner with sound when the app is in the foreground.
+    /// Displays notifications as a banner with sound when the app is in the foreground,
+    /// unless suppressed by the rider's Quiet Hours DND policy.
     public func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .sound])
+        completionHandler(foregroundPresentationOptions())
     }
 
     /// Forwards the notification payload to ``notificationReceivedHandler`` when the user taps a notification.

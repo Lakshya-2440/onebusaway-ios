@@ -22,6 +22,9 @@ final class AlarmTimePickerModel {
     /// than two minutes away.
     let leadTimes: [Int]
 
+    /// Quick-select lead-time presets (`1, 5, 10, 15` minutes) available for this departure.
+    let availablePresets: [Int]
+
     /// The lead time the wheel is on. Nil only when `leadTimes` is empty, which leaves Add
     /// Alarm nothing to post.
     var selectedMinutes: Int?
@@ -33,6 +36,9 @@ final class AlarmTimePickerModel {
     }
 
     @ObservationIgnored private let userDefaults: UserDefaults
+    @ObservationIgnored private let departureDate: Date?
+    @ObservationIgnored private let quietHoursPolicy: AlarmQuietHoursPolicy
+    @ObservationIgnored private let calendar: Calendar
 
     /// Named for the picker that first saved the choice, so riders keep it.
     static let trackOnLockScreenKey = "AlarmTimePickerItem.trackOnLockScreen"
@@ -42,14 +48,53 @@ final class AlarmTimePickerModel {
     ///   - initialMinutes: The lead time to start on: the rider's default, or the current
     ///     alarm's when changing one. A value between two steps starts on the closer step.
     ///   - userDefaults: Where the Track on Lock Screen choice is kept.
-    init(minutesUntilDeparture: Int, initialMinutes: Int, userDefaults: UserDefaults) {
+    ///   - departureDate: Scheduled/predicted departure time, used to preview Quiet Hours DND conflicts.
+    ///   - quietHoursPolicy: Active Quiet Hours DND policy.
+    ///   - calendar: Calendar used for Quiet Hours evaluation.
+    init(
+        minutesUntilDeparture: Int,
+        initialMinutes: Int,
+        userDefaults: UserDefaults,
+        departureDate: Date? = nil,
+        quietHoursPolicy: AlarmQuietHoursPolicy = .disabled,
+        calendar: Calendar = .current
+    ) {
         let leadTimes = Self.leadTimes(minutesUntilDeparture: minutesUntilDeparture)
         self.leadTimes = leadTimes
+        self.availablePresets = AlarmLeadTime.availablePresets(minutesUntilDeparture: minutesUntilDeparture)
         self.selectedMinutes = leadTimes.min { abs($0 - initialMinutes) < abs($1 - initialMinutes) }
         self.userDefaults = userDefaults
+        self.departureDate = departureDate
+        self.quietHoursPolicy = quietHoursPolicy
+        self.calendar = calendar
 
         userDefaults.register(defaults: [Self.trackOnLockScreenKey: true])
         self.trackOnLockScreen = userDefaults.bool(forKey: Self.trackOnLockScreenKey)
+    }
+
+    /// Selects a quick-preset lead time if it is available for this departure.
+    func selectPreset(_ minutes: Int) {
+        guard availablePresets.contains(minutes), leadTimes.contains(minutes) else { return }
+        selectedMinutes = minutes
+    }
+
+    /// `true` when the currently selected lead time would fire inside active Quiet Hours DND.
+    var isSelectedTimeInQuietHours: Bool {
+        guard quietHoursPolicy.isEnabled, let selectedMinutes, let departureDate else { return false }
+        let triggerDate = AlarmLeadTime.triggerDate(for: departureDate, leadTimeMinutes: selectedMinutes)
+        return quietHoursPolicy.contains(triggerDate, calendar: calendar)
+    }
+
+    /// Localized Quiet Hours warning text when `isSelectedTimeInQuietHours` is `true`, otherwise `nil`.
+    var quietHoursWarningText: String? {
+        guard isSelectedTimeInQuietHours else { return nil }
+        let window = quietHoursPolicy.formattedWindow(calendar: calendar)
+        let fmt = OBALoc(
+            "alarm_time_picker.quiet_hours_warning_fmt",
+            value: "Quiet Hours (%@) are active at this reminder time.",
+            comment: "Inline warning on the Add Alarm card when the selected reminder time falls inside Quiet Hours. %@ is the formatted quiet hours time window."
+        )
+        return String.localizedStringWithFormat(fmt, window)
     }
 
     /// The lead times for a departure `minutes` away, longest first: every minute up to ten,
@@ -98,6 +143,14 @@ final class AlarmTimePickerModel {
         )
     }
 
+    static var presetsLabel: String {
+        OBALoc(
+            "alarm_time_picker.presets_label",
+            value: "Quick presets",
+            comment: "Accessibility label for the row of quick alarm lead-time preset chips in the Add Alarm picker."
+        )
+    }
+
     /// How the wheel names a lead time: "1 minute", "5 minutes".
     static func label(forMinutes minutes: Int) -> String {
         if minutes == 1 {
@@ -130,6 +183,37 @@ struct AlarmTimePickerView: View {
                 // with the lead time they ask for.
                 .accessibilityHidden(true)
 
+            if !model.availablePresets.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(model.availablePresets, id: \.self) { minutes in
+                        let isSelected = model.selectedMinutes == minutes
+                        Button {
+                            model.selectPreset(minutes)
+                        } label: {
+                            Text(Formatters.shortMinutesText(minutes))
+                                .font(.subheadline.weight(.semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(isSelected ? Color.white : Color.primary)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 34)
+                                .background(
+                                    isSelected
+                                        ? Color(uiColor: ThemeColors.shared.brandTint)
+                                        : Color(uiColor: .secondarySystemFill),
+                                    in: Capsule()
+                                )
+                                .frame(minHeight: GlassCircleMetrics.minimumTouchTarget)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(AlarmTimePickerModel.label(forMinutes: minutes))
+                        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(AlarmTimePickerModel.presetsLabel)
+            }
+
             Picker(AlarmTimePickerModel.prompt, selection: $model.selectedMinutes) {
                 ForEach(model.leadTimes, id: \.self) { minutes in
                     Text(AlarmTimePickerModel.label(forMinutes: minutes))
@@ -138,6 +222,14 @@ struct AlarmTimePickerView: View {
             }
             .pickerStyle(.wheel)
             .labelsHidden()
+
+            if let quietHoursWarning = model.quietHoursWarningText {
+                Label(quietHoursWarning, systemImage: "moon.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             Toggle(AlarmTimePickerModel.trackOnLockScreenTitle, isOn: $model.trackOnLockScreen)
                 .font(.body)

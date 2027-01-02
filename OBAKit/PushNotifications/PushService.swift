@@ -66,6 +66,15 @@ public protocol PushServicePushIDErrorReporting: PushServiceProvider {
     )
 }
 
+/// A push provider that evaluates Quiet Hours Do-Not-Disturb policy for scheduled alarms.
+public protocol PushServiceQuietHoursValidating: PushServiceProvider {
+    /// Active Quiet Hours DND policy used by this provider.
+    var activeQuietHoursPolicy: AlarmQuietHoursPolicy { get }
+
+    /// Returns `true` when an alarm scheduled to fire at `triggerDate` is permitted under Quiet Hours DND.
+    func canSubmitAlarmRegistration(forTriggerDate triggerDate: Date) -> Bool
+}
+
 // MARK: - PushServiceDelegate
 
 public protocol PushServiceDelegate: NSObjectProtocol {
@@ -217,5 +226,20 @@ public class PushService: NSObject {
 
     public var pushUserID: PushManagerUserID? {
         serviceProvider.pushUserID
+    }
+
+    /// Evaluates whether an alarm firing at `triggerDate` is permitted under the push provider's
+    /// Quiet Hours DND policy. Providers that do not adopt ``PushServiceQuietHoursValidating``
+    /// return `true`.
+    public func canSubmitAlarmRegistration(forTriggerDate triggerDate: Date) -> Bool {
+        guard let validator = serviceProvider as? PushServiceQuietHoursValidating else {
+            return true
+        }
+        return validator.canSubmitAlarmRegistration(forTriggerDate: triggerDate)
+    }
+
+    /// The push provider's active Quiet Hours policy, if it supports Quiet Hours DND.
+    public var activeQuietHoursPolicy: AlarmQuietHoursPolicy? {
+        (serviceProvider as? PushServiceQuietHoursValidating)?.activeQuietHoursPolicy
     }
 }

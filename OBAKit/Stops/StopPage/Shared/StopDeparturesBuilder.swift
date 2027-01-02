@@ -96,7 +96,10 @@ struct StopDeparturesBuilder {
             onShowAllRoutes: { viewModel.isListFiltered = false },
             onShowAllDepartureTypes: { viewModel.updateArrivalDepartureFilter(.all) },
             onLoadMore: loadMore,
-            isCondensed: isCondensed
+            isCondensed: isCondensed,
+            showsAlarmLeadTimePresets: content.departures.contains { viewModel.canCreateAlarm(for: $0) },
+            isQuietHoursActive: viewModel.isQuietHoursActive,
+            onSelectDefaultAlarmLeadTime: { viewModel.setDefaultAlarmLeadTime($0) }
         )
     }
 

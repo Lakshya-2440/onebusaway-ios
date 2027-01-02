@@ -364,6 +364,12 @@ public class Application: CoreApplication, PushServiceDelegate {
     private func configurePushNotifications(launchOptions: [AnyHashable: Any]) {
         guard let pushServiceProvider = config.pushServiceProvider else { return }
 
+        if let cloudPushService = pushServiceProvider as? OBACloudPushService {
+            cloudPushService.quietHoursPolicyProvider = { [weak self] in
+                self?.userDataStore.alarmQuietHoursPolicy ?? .disabled
+            }
+        }
+
         let pushService = PushService(serviceProvider: pushServiceProvider, delegate: self)
         self.pushService = pushService
         pushService.start(launchOptions: launchOptions)

@@ -24,6 +24,7 @@ struct SettingsView: View {
             mapSection
             weatherSection
             arrivalDisplaySection
+            alarmsSection
             layoutSection
             experimentalSection
             accessibilitySection
@@ -184,6 +185,65 @@ struct SettingsView: View {
                 "settings_controller.arrival_display_section.footer",
                 value: "Trip highlight: when you open a stop from a trip, that trip's departure is highlighted on the stop page. Region time zone: clock times use the transit region's zone, with a short badge when your phone differs. Both are independent.",
                 comment: "Settings > Arrival & Departure Display > Footer describing the trip highlight and region time zone toggles"
+            ))
+        }
+    }
+
+    // MARK: - Alarms
+
+    private var alarmsSection: some View {
+        Section {
+            Picker(
+                OBALoc(
+                    "settings_controller.alarms_section.default_lead_time",
+                    value: "Default lead time",
+                    comment: "Settings > Alarms section > Default lead-time preset picker"
+                ),
+                selection: $viewModel.defaultAlarmLeadTimeMinutes
+            ) {
+                ForEach(AlarmLeadTime.presets, id: \.self) { minutes in
+                    Text(AlarmTimePickerModel.label(forMinutes: minutes)).tag(minutes)
+                }
+            }
+            Toggle(
+                OBALoc(
+                    "settings_controller.alarms_section.quiet_hours",
+                    value: "Quiet Hours",
+                    comment: "Settings > Alarms section > Toggle enabling Quiet Hours Do-Not-Disturb policy for alarms"
+                ),
+                isOn: $viewModel.alarmQuietHoursEnabled
+            )
+            if viewModel.alarmQuietHoursEnabled {
+                DatePicker(
+                    OBALoc(
+                        "settings_controller.alarms_section.quiet_hours_start",
+                        value: "Start",
+                        comment: "Settings > Alarms section > Start time picker for Quiet Hours"
+                    ),
+                    selection: $viewModel.alarmQuietHoursStartDate,
+                    displayedComponents: .hourAndMinute
+                )
+                DatePicker(
+                    OBALoc(
+                        "settings_controller.alarms_section.quiet_hours_end",
+                        value: "End",
+                        comment: "Settings > Alarms section > End time picker for Quiet Hours"
+                    ),
+                    selection: $viewModel.alarmQuietHoursEndDate,
+                    displayedComponents: .hourAndMinute
+                )
+            }
+        } header: {
+            Text(OBALoc(
+                "settings_controller.alarms_section.title",
+                value: "Alarms",
+                comment: "Settings > Alarms section title"
+            ))
+        } footer: {
+            Text(OBALoc(
+                "settings_controller.alarms_section.footer",
+                value: "Choose your default reminder lead time for departure alarms. During Quiet Hours, alarms whose reminder time falls inside the window won't be scheduled or alert.",
+                comment: "Settings > Alarms section footer explaining default alarm lead time and Quiet Hours DND"
             ))
         }
     }
