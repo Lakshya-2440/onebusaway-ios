@@ -67,6 +67,16 @@ final class StopCacheDatabaseMigrationTests: OBATestCase {
             #expect(stagedStopColumns.contains("agencyId"))
             let stagedRouteColumns = try db.columns(in: "cachedRouteSync").map(\.name)
             #expect(stagedRouteColumns.contains("agencyId"))
+
+            let hasFTS5Table = try db.tableExists("cachedStops_fts")
+            #expect(hasFTS5Table)
+            let triggers = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'trigger'")
+            #expect(triggers.contains("trg_cachedStop_fts_ai"))
+            #expect(triggers.contains("trg_cachedStop_fts_ad"))
+            #expect(triggers.contains("trg_cachedStop_fts_au"))
+            #expect(triggers.contains("trg_cachedStopSync_fts_ai"))
+            #expect(triggers.contains("trg_cachedStopSync_fts_ad"))
+            #expect(triggers.contains("trg_cachedStopSync_fts_au"))
         }
     }
 
@@ -153,6 +163,41 @@ final class StopCacheDatabaseMigrationTests: OBATestCase {
             let stagedRouteColumns = try db.columns(in: "cachedRouteSync").map(\.name)
             #expect(stagedRouteColumns.contains("agencyId"))
         }
+    }
+
+    @Test func `Upgrade from v7_conditionalAgencySync backfills cachedStops_fts for main and staged stops`() throws {
+        let path = dbPath(named: "v7_upgrade.sqlite")
+
+        do {
+            let v7 = try StopCacheDatabase(databasePath: path, migratingUpTo: "v7_conditionalAgencySync", userDefaults: userDefaults)
+            try v7.dbQueue.write { db in
+                let now = Date().timeIntervalSince1970
+                try db.execute(
+                    sql: """
+                    INSERT INTO cachedStop (id, regionId, latitude, longitude, lastUpdated, stopData, name, code)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    arguments: ["1_main", 1, 47.6, -122.3, now, Data("{}".utf8), "Plac Dąbrowskiego Łódź", "75401"]
+                )
+                try db.execute(
+                    sql: """
+                    INSERT INTO cachedStopSync (syncID, id, regionId, latitude, longitude, lastUpdated, stopData, name, code, agencyId)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    arguments: ["sync_v7", "1_staged", 1, 47.61, -122.31, now, Data("{}".utf8), "Café du Nord", "75402", "1"]
+                )
+            }
+        }
+
+        let upgraded = try StopCacheDatabase(databasePath: path, userDefaults: userDefaults)
+        let ftsRows = try upgraded.dbQueue.read { db in
+            try Row.fetchAll(
+                db,
+                sql: "SELECT stopId, syncID FROM cachedStops_fts WHERE cachedStops_fts MATCH '\"lodz\"* OR \"cafe\"*' ORDER BY stopId"
+            )
+        }
+        #expect(ftsRows.map { $0["stopId"] as String } == ["1_main", "1_staged"])
+        #expect(ftsRows.map { $0["syncID"] as String } == ["", "sync_v7"])
     }
 
     @Test func `Corrupted SQLite database file is recreated cleanly on open`() throws {

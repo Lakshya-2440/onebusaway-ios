@@ -39,6 +39,7 @@ final class StopCacheDatabaseTests {
         #expect(tables.contains("cachedStop"))
         #expect(tables.contains("cachedRoute"))
         #expect(tables.contains("regionStopSync"))
+        #expect(tables.contains("cachedStops_fts"))
         #expect(tables.contains("grdb_migrations"))
     }
 

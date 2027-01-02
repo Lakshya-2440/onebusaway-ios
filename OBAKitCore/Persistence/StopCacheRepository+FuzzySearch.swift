@@ -23,6 +23,38 @@ extension StopCacheRepository {
         let latitude: Double
         let longitude: Double
         let lastUpdated: Double
+
+        var asSearchCandidate: StopSearchCandidate {
+            StopSearchCandidate(
+                id: id,
+                name: name ?? "",
+                code: code ?? "",
+                latitude: latitude,
+                longitude: longitude
+            )
+        }
+    }
+
+    private struct FuzzyCandidateCollector {
+        private var orderedRows: [FuzzyCandidateRow] = []
+        private var indexByID: [StopID: Int] = [:]
+
+        mutating func appendOrUpdate(_ rows: [FuzzyCandidateRow]) {
+            for row in rows {
+                if let existingIndex = indexByID[row.id] {
+                    if row.lastUpdated >= orderedRows[existingIndex].lastUpdated {
+                        orderedRows[existingIndex] = row
+                    }
+                } else {
+                    indexByID[row.id] = orderedRows.count
+                    orderedRows.append(row)
+                }
+            }
+        }
+
+        var candidates: [StopSearchCandidate] {
+            orderedRows.map(\.asSearchCandidate)
+        }
     }
 
     /// Fetches cached stops matching `query` using acronym, intersection,
@@ -47,19 +79,11 @@ extension StopCacheRepository {
         let validCoordinate = coordinate.flatMap { CLLocationCoordinate2DIsValid($0) ? $0 : nil }
 
         do {
-            let candidates = try fetchAllFuzzySearchCandidates(
+            let rankedIDs = try rankedFuzzyStopIDs(
                 query: trimmed,
                 regionId: regionId,
-                codePrefixLimit: max(limit * 2, 100)
-            )
-            guard !candidates.isEmpty else { return [] }
-
-            // Score and rank strictly in memory outside the SQLite queue lock.
-            let rankedIDs = StopSearchMatcher.rankCandidateIDs(
-                candidates: candidates,
-                query: trimmed,
                 acronyms: acronyms,
-                around: validCoordinate,
+                coordinate: validCoordinate,
                 limit: limit
             )
             guard !rankedIDs.isEmpty else { return [] }
@@ -77,26 +101,95 @@ extension StopCacheRepository {
         }
     }
 
+    private func rankedFuzzyStopIDs(
+        query: String,
+        regionId: Int,
+        acronyms: StopSearchAcronyms,
+        coordinate: CLLocationCoordinate2D?,
+        limit: Int
+    ) throws -> [StopID] {
+        let codePrefixLimit = max(limit * 2, 100)
+        func rank(_ candidates: [StopSearchCandidate]) -> [StopID] {
+            StopSearchMatcher.rankCandidateIDs(
+                candidates: candidates,
+                query: query,
+                acronyms: acronyms,
+                around: coordinate,
+                limit: limit
+            )
+        }
+
+        if Self.shouldFallbackFromFTS(for: query) {
+            return rank(try fetchAllFuzzySearchCandidates(query: query, regionId: regionId, codePrefixLimit: codePrefixLimit))
+        }
+
+        // Fast path: indexed code prefix + FTS5 full-text match.
+        let ftsRanked = rank(try fetchFTSFuzzySearchCandidates(query: query, regionId: regionId, acronyms: acronyms, codePrefixLimit: codePrefixLimit))
+        if !ftsRanked.isEmpty {
+            return ftsRanked
+        }
+
+        // Typo-tolerance FTS5 relaxation (2-char prefix narrowing) before full scan.
+        if let relaxedExpression = Self.ftsRelaxedPrefixMatchExpression(for: query) {
+            let relaxedCandidates = try fetchFTSCandidates(matchExpression: relaxedExpression, regionId: regionId)
+                .map { StopSearchCandidate(id: $0.id, name: $0.name ?? "", code: $0.code ?? "", latitude: $0.latitude, longitude: $0.longitude) }
+            let relaxedRanked = rank(relaxedCandidates)
+            if !relaxedRanked.isEmpty {
+                return relaxedRanked
+            }
+        }
+
+        // Final fallback when initialisms, mid-word substrings, or leading-character typos miss FTS5 prefixes.
+        return rank(try fetchAllFuzzySearchCandidates(query: query, regionId: regionId, codePrefixLimit: codePrefixLimit))
+    }
+
+    private func fetchFTSFuzzySearchCandidates(
+        query: String,
+        regionId: Int,
+        acronyms: StopSearchAcronyms,
+        codePrefixLimit: Int
+    ) throws -> [StopSearchCandidate] {
+        let codePattern = Self.likePrefixPattern(for: query)
+        let matchExpression = Self.ftsFuzzyMatchExpression(for: query, acronyms: acronyms)
+        var collector = FuzzyCandidateCollector()
+
+        try database.dbQueue.read { db in
+            let syncID = try RegionStopSyncState.fetchOne(db, key: regionId)?.publishedSyncID
+            let codeRows = try fetchFuzzyCodePrefixRows(
+                regionId: regionId,
+                publishedSyncID: syncID,
+                pattern: codePattern,
+                limit: codePrefixLimit,
+                in: db
+            )
+            collector.appendOrUpdate(codeRows)
+
+            if let matchExpression {
+                let ftsRows = try fetchFTSCandidates(matchExpression: matchExpression, regionId: regionId, in: db).map {
+                    FuzzyCandidateRow(id: $0.id, name: $0.name, code: $0.code, latitude: $0.latitude, longitude: $0.longitude, lastUpdated: $0.lastUpdated)
+                }
+                collector.appendOrUpdate(ftsRows)
+            }
+        }
+
+        return collector.candidates
+    }
+
+    private func fetchFTSCandidates(
+        matchExpression: String,
+        regionId: Int
+    ) throws -> [StopFTSCandidateRow] {
+        try database.dbQueue.read { db in
+            try fetchFTSCandidates(matchExpression: matchExpression, regionId: regionId, in: db)
+        }
+    }
+
     private func fetchAllFuzzySearchCandidates(
         query: String,
         regionId: Int,
         codePrefixLimit: Int
     ) throws -> [StopSearchCandidate] {
-        var orderedRows: [FuzzyCandidateRow] = []
-        var indexByID: [StopID: Int] = [:]
-
-        func appendOrUpdate(_ rows: [FuzzyCandidateRow]) {
-            for row in rows {
-                if let existingIndex = indexByID[row.id] {
-                    if row.lastUpdated >= orderedRows[existingIndex].lastUpdated {
-                        orderedRows[existingIndex] = row
-                    }
-                } else {
-                    indexByID[row.id] = orderedRows.count
-                    orderedRows.append(row)
-                }
-            }
-        }
+        var collector = FuzzyCandidateCollector()
 
         // Pass 1: indexed case-insensitive code-prefix hits stay at the front of the ordered array.
         let codePattern = Self.likePrefixPattern(for: query)
@@ -109,48 +202,35 @@ extension StopCacheRepository {
                 limit: codePrefixLimit,
                 in: db
             )
-            appendOrUpdate(codeRows)
+            collector.appendOrUpdate(codeRows)
             return syncID
         }
 
-        // Pass 2: brief primary-key-paged lightweight scan across the whole region
-        // so diacritic folding, intersections, acronyms, and multi-token queries never lose recall.
-        var mainCursor: StopID?
+        // Pass 2: brief primary-key-paged lightweight scan across the whole region.
+        try collectPagedCandidates(into: &collector) { cursor, db in
+            try self.fetchMainCandidatePage(regionId: regionId, after: cursor, limit: Self.fuzzyCandidatePageSize, in: db)
+        }
+        if let publishedSyncID {
+            try collectPagedCandidates(into: &collector) { cursor, db in
+                try self.fetchStagedCandidatePage(syncID: publishedSyncID, regionId: regionId, after: cursor, limit: Self.fuzzyCandidatePageSize, in: db)
+            }
+        }
+
+        return collector.candidates
+    }
+
+    private func collectPagedCandidates(
+        into collector: inout FuzzyCandidateCollector,
+        fetchPage: (StopID?, Database) throws -> [FuzzyCandidateRow]
+    ) throws {
+        var cursor: StopID?
         while true {
             let page = try database.dbQueue.read { db in
-                try fetchMainCandidatePage(regionId: regionId, after: mainCursor, limit: Self.fuzzyCandidatePageSize, in: db)
+                try fetchPage(cursor, db)
             }
-            appendOrUpdate(page)
+            collector.appendOrUpdate(page)
             if page.count < Self.fuzzyCandidatePageSize { break }
-            mainCursor = page.last?.id
-        }
-
-        if let publishedSyncID {
-            var stagedCursor: StopID?
-            while true {
-                let page = try database.dbQueue.read { db in
-                    try fetchStagedCandidatePage(
-                        syncID: publishedSyncID,
-                        regionId: regionId,
-                        after: stagedCursor,
-                        limit: Self.fuzzyCandidatePageSize,
-                        in: db
-                    )
-                }
-                appendOrUpdate(page)
-                if page.count < Self.fuzzyCandidatePageSize { break }
-                stagedCursor = page.last?.id
-            }
-        }
-
-        return orderedRows.map { row in
-            StopSearchCandidate(
-                id: row.id,
-                name: row.name ?? "",
-                code: row.code ?? "",
-                latitude: row.latitude,
-                longitude: row.longitude
-            )
+            cursor = page.last?.id
         }
     }
 

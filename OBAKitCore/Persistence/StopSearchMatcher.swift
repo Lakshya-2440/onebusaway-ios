@@ -33,7 +33,7 @@ public enum StopSearchMatcher {
     /// Abbreviations that mean the same in every region. An acronym for a place
     /// belongs in the app's `OBAKitConfig.StopSearchAcronyms`, under its region:
     /// anywhere else it would match an unrelated stop.
-    private static let genericExpansions: [String: [String]] = [
+    static let genericExpansions: [String: [String]] = [
         "st": ["street", "station"],
         "ave": ["avenue"],
         "blvd": ["boulevard"],
@@ -47,6 +47,16 @@ public enum StopSearchMatcher {
         "se": ["southeast"],
         "sw": ["southwest"]
     ]
+
+    static let reverseGenericExpansions: [String: [String]] = {
+        var reverse: [String: [String]] = [:]
+        for (abbr, expansions) in genericExpansions {
+            for expansion in expansions {
+                reverse[expansion, default: []].append(abbr)
+            }
+        }
+        return reverse.mapValues { $0.sorted() }
+    }()
 
     /// Folds case, width, combining diacritics, and non-decomposing Latin letters
     /// commonly used in transit stop names (`ł`, `ø`, `đ`, `ß`).

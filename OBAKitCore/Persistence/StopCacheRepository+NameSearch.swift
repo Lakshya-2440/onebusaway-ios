@@ -40,12 +40,13 @@ extension StopCacheRepository {
 
         do {
             return try database.dbQueue.read { db in
-                let candidates = try visibleNameSearchCandidates(regionId: regionId, in: db)
-                let rankedIDs = Self.rankNameMatches(
-                    candidates,
+                let rankedIDs = try rankedNameMatchIDs(
+                    query: query,
                     normalizedQuery: normalizedQuery,
+                    regionId: regionId,
                     referenceLocation: validReference,
-                    limit: limit
+                    limit: limit,
+                    in: db
                 )
                 guard !rankedIDs.isEmpty else { return [] }
 
@@ -60,12 +61,47 @@ extension StopCacheRepository {
         }
     }
 
-    static func normalizeSearchText(_ text: String) -> String {
-        let folded = text.folding(
-            options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
-            locale: nil
+    private func rankedNameMatchIDs(
+        query: String,
+        normalizedQuery: String,
+        regionId: Int,
+        referenceLocation: CLLocation?,
+        limit: Int,
+        in db: Database
+    ) throws -> [StopID] {
+        if !Self.shouldFallbackFromFTS(for: query),
+           let matchExpression = Self.ftsNameMatchExpression(for: query) {
+            let ftsCandidates = try fetchFTSCandidates(matchExpression: matchExpression, regionId: regionId, in: db).map {
+                NameSearchCandidate(
+                    id: $0.id,
+                    name: $0.name,
+                    latitude: $0.latitude,
+                    longitude: $0.longitude,
+                    lastUpdated: $0.lastUpdated
+                )
+            }
+            let ftsRanked = Self.rankNameMatches(
+                ftsCandidates,
+                normalizedQuery: normalizedQuery,
+                referenceLocation: referenceLocation,
+                limit: limit
+            )
+            if !ftsRanked.isEmpty {
+                return ftsRanked
+            }
+        }
+
+        let fallbackCandidates = try visibleNameSearchCandidates(regionId: regionId, in: db)
+        return Self.rankNameMatches(
+            fallbackCandidates,
+            normalizedQuery: normalizedQuery,
+            referenceLocation: referenceLocation,
+            limit: limit
         )
-        return folded
+    }
+
+    static func normalizeSearchText(_ text: String) -> String {
+        StopSearchMatcher.fold(text)
             .components(separatedBy: .whitespacesAndNewlines)
             .filter { !$0.isEmpty }
             .joined(separator: " ")

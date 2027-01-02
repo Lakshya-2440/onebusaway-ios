@@ -98,6 +98,7 @@ public final class StopCacheDatabase: Sendable {
         var configuration = Configuration()
         configuration.prepareDatabase { db in
             try db.execute(sql: "PRAGMA auto_vacuum = INCREMENTAL")
+            try db.execute(sql: "PRAGMA recursive_triggers = ON")
         }
         return configuration
     }
@@ -149,6 +150,9 @@ public final class StopCacheDatabase: Sendable {
                 try dbQueue.writeWithoutTransaction { db in
                     try db.execute(sql: "PRAGMA auto_vacuum = INCREMENTAL")
                     try db.execute(sql: "VACUUM")
+                }
+                try dbQueue.write { db in
+                    try Self.rebuildFTSIndex(in: db)
                 }
             }
             // Success (or already upgraded): forget any recorded failure.
@@ -391,6 +395,116 @@ public final class StopCacheDatabase: Sendable {
             )
         }
 
+        // v8: FTS5 full-text index over stop names and codes for fast offline search.
+        // Uses unicode61 with remove_diacritics=2 plus trigger folding for non-decomposing
+        // Latin characters (ł, ø, đ, ß) across both cachedStop and cachedStopSync.
+        migrator.registerMigration("v8_cachedStopsFTS5") { db in
+            try Self.createStopsFTS5(in: db)
+        }
+
         return migrator
+    }
+
+    private static func foldedFTSColumnSQL(_ column: String) -> String {
+        "replace(replace(replace(replace(replace(replace(replace(replace(COALESCE(\(column), ''), 'Ł', 'L'), 'ł', 'l'), 'Ø', 'O'), 'ø', 'o'), 'Đ', 'D'), 'đ', 'd'), 'ß', 'ss'), 'ẞ', 'SS')"
+    }
+
+    private static func createStopsFTS5(in db: Database) throws {
+        try db.create(virtualTable: "cachedStops_fts", using: FTS5()) { t in
+            t.tokenizer = .unicode61(diacritics: .remove)
+            t.prefixes = [2, 3]
+            t.column("regionId").notIndexed()
+            t.column("stopId").notIndexed()
+            t.column("syncID").notIndexed()
+            t.column("name")
+            t.column("code")
+        }
+
+        try createMainStopFTSTriggers(in: db)
+        try createStagedStopFTSTriggers(in: db)
+        try populateStopsFTS5(in: db)
+    }
+
+    private static func createMainStopFTSTriggers(in db: Database) throws {
+        let newNameExpr = foldedFTSColumnSQL("new.name")
+        let newCodeExpr = foldedFTSColumnSQL("new.code")
+
+        try db.execute(sql: """
+            CREATE TRIGGER trg_cachedStop_fts_ai AFTER INSERT ON cachedStop
+            WHEN new.name IS NOT NULL OR new.code IS NOT NULL
+            BEGIN
+                INSERT INTO cachedStops_fts(rowid, regionId, stopId, syncID, name, code)
+                VALUES (new.rowid, new.regionId, new.id, '', \(newNameExpr), \(newCodeExpr));
+            END;
+
+            CREATE TRIGGER trg_cachedStop_fts_ad AFTER DELETE ON cachedStop
+            WHEN old.name IS NOT NULL OR old.code IS NOT NULL
+            BEGIN
+                DELETE FROM cachedStops_fts WHERE rowid = old.rowid;
+            END;
+
+            CREATE TRIGGER trg_cachedStop_fts_au AFTER UPDATE OF regionId, id, name, code ON cachedStop
+            WHEN old.name IS NOT new.name OR old.code IS NOT new.code OR old.regionId IS NOT new.regionId OR old.id IS NOT new.id
+            BEGIN
+                DELETE FROM cachedStops_fts WHERE rowid = old.rowid;
+                INSERT INTO cachedStops_fts(rowid, regionId, stopId, syncID, name, code)
+                SELECT new.rowid, new.regionId, new.id, '', \(newNameExpr), \(newCodeExpr)
+                WHERE new.name IS NOT NULL OR new.code IS NOT NULL;
+            END;
+            """)
+    }
+
+    private static func createStagedStopFTSTriggers(in db: Database) throws {
+        let newNameExpr = foldedFTSColumnSQL("new.name")
+        let newCodeExpr = foldedFTSColumnSQL("new.code")
+
+        try db.execute(sql: """
+            CREATE TRIGGER trg_cachedStopSync_fts_ai AFTER INSERT ON cachedStopSync
+            WHEN new.name IS NOT NULL OR new.code IS NOT NULL
+            BEGIN
+                INSERT INTO cachedStops_fts(rowid, regionId, stopId, syncID, name, code)
+                VALUES (-new.rowid, new.regionId, new.id, new.syncID, \(newNameExpr), \(newCodeExpr));
+            END;
+
+            CREATE TRIGGER trg_cachedStopSync_fts_ad AFTER DELETE ON cachedStopSync
+            WHEN old.name IS NOT NULL OR old.code IS NOT NULL
+            BEGIN
+                DELETE FROM cachedStops_fts WHERE rowid = -old.rowid;
+            END;
+
+            CREATE TRIGGER trg_cachedStopSync_fts_au AFTER UPDATE OF syncID, regionId, id, name, code ON cachedStopSync
+            WHEN old.name IS NOT new.name OR old.code IS NOT new.code OR old.syncID IS NOT new.syncID OR old.regionId IS NOT new.regionId OR old.id IS NOT new.id
+            BEGIN
+                DELETE FROM cachedStops_fts WHERE rowid = -old.rowid;
+                INSERT INTO cachedStops_fts(rowid, regionId, stopId, syncID, name, code)
+                SELECT -new.rowid, new.regionId, new.id, new.syncID, \(newNameExpr), \(newCodeExpr)
+                WHERE new.name IS NOT NULL OR new.code IS NOT NULL;
+            END;
+            """)
+    }
+
+    private static func populateStopsFTS5(in db: Database) throws {
+        let nameExpr = foldedFTSColumnSQL("name")
+        let codeExpr = foldedFTSColumnSQL("code")
+
+        try db.execute(sql: """
+            INSERT INTO cachedStops_fts(rowid, regionId, stopId, syncID, name, code)
+            SELECT rowid, regionId, id, '', \(nameExpr), \(codeExpr)
+            FROM cachedStop
+            WHERE name IS NOT NULL OR code IS NOT NULL
+            """)
+
+        try db.execute(sql: """
+            INSERT INTO cachedStops_fts(rowid, regionId, stopId, syncID, name, code)
+            SELECT -rowid, regionId, id, syncID, \(nameExpr), \(codeExpr)
+            FROM cachedStopSync
+            WHERE name IS NOT NULL OR code IS NOT NULL
+            """)
+    }
+
+    private static func rebuildFTSIndex(in db: Database) throws {
+        guard try db.tableExists("cachedStops_fts") else { return }
+        try db.execute(sql: "DELETE FROM cachedStops_fts")
+        try populateStopsFTS5(in: db)
     }
 }

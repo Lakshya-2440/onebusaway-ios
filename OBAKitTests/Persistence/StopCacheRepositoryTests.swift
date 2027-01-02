@@ -1545,6 +1545,202 @@ final class StopCacheRepositoryTests {
         #expect(repository.stops(matchingName: "union", regionId: 1, limit: -5).isEmpty)
         #expect(repository.stops(matchingName: "union", regionId: 999).isEmpty)
     }
+
+    // MARK: - FTS5 Full-Text Index
+
+    @Test func `FTS5 search ranks code and concise exact matches above verbose matches`() {
+        let stops = [
+            makeStop(id: "verbose", code: "100", name: "East Pine Street at Fifteenth Avenue North"),
+            makeStop(id: "short", code: "200", name: "Pine St"),
+            makeStop(id: "exact", code: "300", name: "Pine"),
+            makeStop(id: "code_hit", code: "pine", name: "Pine Plaza")
+        ]
+        repository.saveStops(stops, regionId: 1)
+
+        let ranked = repository.searchStopsFTS("pine", regionId: 1)
+        #expect(ranked.map(\.id) == ["code_hit", "exact", "short", "verbose"])
+
+        let limited = repository.searchStopsFTS("pine", regionId: 1, limit: 2)
+        #expect(limited.map(\.id) == ["code_hit", "exact"])
+    }
+
+    @Test func `FTS5 search folds Polish, French, and Spanish diacritics bidirectionally`() {
+        let stops = [
+            makeStop(id: "pl_lodz", code: "101", name: "Plac Dąbrowskiego Łódź"),
+            makeStop(id: "pl_zolc", code: "102", name: "Żółć Gęślą Jaźń"),
+            makeStop(id: "fr_cafe", code: "201", name: "Café du Nord Château"),
+            makeStop(id: "es_espana", code: "301", name: "Estación España Niño Güemes")
+        ]
+        repository.saveStops(stops, regionId: 1)
+
+        // Polish (including non-decomposing Ł/ł)
+        #expect(repository.stops(matchingName: "lodz", regionId: 1).map(\.id) == ["pl_lodz"])
+        #expect(repository.stops(matchingName: "dabrowskiego", regionId: 1).map(\.id) == ["pl_lodz"])
+        #expect(repository.stops(matchingName: "Łódź", regionId: 1).map(\.id) == ["pl_lodz"])
+        #expect(repository.stops(matchingName: "zolc gesla jazn", regionId: 1).map(\.id) == ["pl_zolc"])
+        #expect(repository.searchStopsMatching("lodz dabrowskiego", regionId: 1).map(\.id) == ["pl_lodz"])
+
+        // French
+        #expect(repository.stops(matchingName: "chateau", regionId: 1).map(\.id) == ["fr_cafe"])
+        #expect(repository.stops(matchingName: "cafe du nord", regionId: 1).map(\.id) == ["fr_cafe"])
+        #expect(repository.searchStopsMatching("cafe chateau", regionId: 1).map(\.id) == ["fr_cafe"])
+
+        // Spanish
+        #expect(repository.stops(matchingName: "estacion espana", regionId: 1).map(\.id) == ["es_espana"])
+        #expect(repository.stops(matchingName: "nino guemes", regionId: 1).map(\.id) == ["es_espana"])
+        #expect(repository.searchStopsMatching("España Niño", regionId: 1).map(\.id) == ["es_espana"])
+    }
+
+    @Test func `Single character and pure punctuation queries preserve exact fallback behavior`() {
+        let stops = [
+            makeStop(id: "amp", code: "100", name: "E Pine St & 15th Ave"),
+            makeStop(id: "dash", code: "200", name: "Westlake --- North"),
+            makeStop(id: "alpha", code: "300", name: "Alpha"),
+            makeStop(id: "beta", code: "400", name: "Beta")
+        ]
+        repository.saveStops(stops, regionId: 1)
+
+        // 1-character queries fall back cleanly (including mid-word substring in name search)
+        #expect(repository.stops(matchingName: "p", regionId: 1).map(\.id) == ["alpha", "amp"])
+        #expect(repository.stops(matchingName: "a!", regionId: 1).isEmpty)
+        #expect(repository.searchStopsMatching("p", regionId: 1).map(\.id) == ["amp"])
+
+        // Pure punctuation queries fall back cleanly without FTS5 syntax errors
+        #expect(repository.stops(matchingName: "&", regionId: 1).map(\.id) == ["amp"])
+        #expect(repository.stops(matchingName: "---", regionId: 1).map(\.id) == ["dash"])
+        #expect(repository.searchStopsMatching("&", regionId: 1).isEmpty)
+        #expect(repository.searchStopsMatching("---", regionId: 1).isEmpty)
+
+        // Multi-character mid-word substrings fall back when FTS5 token-prefix search yields no matches
+        #expect(repository.stops(matchingName: "lake", regionId: 1).map(\.id) == ["dash"])
+        #expect(repository.stops(matchingName: "lpha", regionId: 1).map(\.id) == ["alpha"])
+
+        // FTS5 operator keywords and special characters never trigger syntax errors
+        #expect(repository.stops(matchingName: "\"pine\"* (and) : not", regionId: 1).isEmpty)
+        #expect(repository.searchStopsMatching("pine \"and\" : *", regionId: 1).map(\.id) == ["amp"])
+    }
+
+    @Test func `FTS5 index stays synchronized across staged commit sync, updates, and clean purge`() throws {
+        let oldDate = Date(timeIntervalSince1970: 1_000)
+        let syncDate = Date(timeIntervalSince1970: 2_000)
+        let newDate = Date(timeIntervalSince1970: 3_000)
+
+        try repository.writeSyncedStops([
+            makeStop(id: "stop_old", code: "100", name: "Montlake Old"),
+            makeStop(id: "stop_other_region", code: "900", name: "Montlake Tampa")
+        ], regionId: 1, syncedAt: oldDate)
+        repository.saveStops([makeStop(id: "stop_r2", code: "901", name: "Montlake Region Two")], regionId: 2)
+
+        // Update in main table refreshes FTS5 entry
+        try repository.writeSyncedStops([makeStop(id: "stop_old", code: "100", name: "Ravenna Updated")], regionId: 1, syncedAt: Date(timeIntervalSince1970: 1_500))
+        #expect(repository.searchStopsFTS("montlake", regionId: 1).map(\.id) == ["stop_other_region"])
+        #expect(repository.searchStopsFTS("ravenna", regionId: 1).map(\.id) == ["stop_old"])
+
+        // Stage a snapshot: invisible in search until published, though triggers indexed it under syncID
+        try repository.stageSyncedStops([
+            makeStop(id: "stop_staged", code: "200", name: "Capitol Hill Staged"),
+            makeStop(id: "stop_old", code: "100", name: "Capitol Hill Overwritten")
+        ], regionId: 1, syncID: "sync_1", syncedAt: syncDate)
+        #expect(repository.searchStopsFTS("capitol", regionId: 1).isEmpty)
+
+        // Publish sync_1
+        try repository.saveSyncState(RegionStopSyncState(
+            regionId: 1,
+            outcome: .complete,
+            lastAttemptAt: syncDate,
+            lastSuccessAt: syncDate,
+            etag: nil,
+            appVersion: "26.5",
+            publishedSyncID: "sync_1"
+        ))
+        #expect(Set(repository.searchStopsFTS("capitol", regionId: 1).map(\.id)) == ["stop_staged", "stop_old"])
+        #expect(repository.searchStopsFTS("ravenna", regionId: 1).isEmpty)
+
+        // Carry over into sync_2 and purge superseded sync_1
+        try repository.stageSyncedStops([makeStop(id: "stop_staged_2", code: "201", name: "Beacon Hill Staged")], regionId: 1, syncID: "sync_2", syncedAt: newDate)
+        try repository.carryOverStagedStops(regionId: 1, fromSyncID: "sync_1", toSyncID: "sync_2")
+        try repository.saveSyncState(RegionStopSyncState(
+            regionId: 1,
+            outcome: .complete,
+            lastAttemptAt: newDate,
+            lastSuccessAt: newDate,
+            etag: nil,
+            appVersion: "26.5",
+            publishedSyncID: "sync_2"
+        ))
+        try repository.purgeSupersededStagedStops(regionId: 1, currentSyncID: "sync_2")
+
+        #expect(repository.searchStopsFTS("beacon", regionId: 1).map(\.id) == ["stop_staged_2"])
+        let staleSync1Count = try database.dbQueue.read {
+            try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM cachedStops_fts WHERE syncID = 'sync_1'")
+        }
+        #expect(staleSync1Count == 0)
+
+        // Purge region 1 completely and verify zero orphaned FTS5 rows for region 1, while region 2 remains intact
+        repository.clearCache(regionId: 1)
+        let r1FTSCount = try database.dbQueue.read {
+            try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM cachedStops_fts WHERE regionId = 1")
+        }
+        let r2FTSCount = try database.dbQueue.read {
+            try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM cachedStops_fts WHERE regionId = 2")
+        }
+        #expect(r1FTSCount == 0)
+        #expect(r2FTSCount == 1)
+        #expect(repository.searchStopsFTS("montlake", regionId: 2).map(\.id) == ["stop_r2"])
+    }
+
+    @Test func `FTS5 search across 10,000 synthetic stops executes using virtual table index with low latency`() throws {
+        var syntheticStops: [Stop] = []
+        syntheticStops.reserveCapacity(10_000)
+        for index in 0..<9_997 {
+            syntheticStops.append(
+                makeStop(
+                    id: String(format: "1_%05d", index),
+                    code: String(format: "%05d", index),
+                    name: "District \(index / 50) Ave & \(index)th St",
+                    lat: 47.50 + Double(index % 200) * 0.001,
+                    lon: -122.40 + Double(index / 200) * 0.001
+                )
+            )
+        }
+        syntheticStops.append(makeStop(id: "1_target_pl", code: "99991", name: "Plac Dąbrowskiego Łódź", lat: 47.61, lon: -122.33))
+        syntheticStops.append(makeStop(id: "1_target_fr", code: "99992", name: "Café du Nord Express", lat: 47.62, lon: -122.32))
+        syntheticStops.append(makeStop(id: "1_target_es", code: "99993", name: "Estación España Niño", lat: 47.63, lon: -122.31))
+
+        try repository.writeSyncedStops(syntheticStops, regionId: 1, syncedAt: Date())
+
+        let queryPlan = try database.dbQueue.read { db in
+            try Row.fetchAll(
+                db,
+                sql: "EXPLAIN QUERY PLAN SELECT stopId FROM cachedStops_fts WHERE cachedStops_fts MATCH '\"lodz\"*' AND regionId = 1 AND syncID = ''"
+            )
+            .compactMap { $0["detail"] as String? }
+            .joined(separator: " ")
+        }
+        #expect(queryPlan.contains("cachedStops_fts VIRTUAL TABLE INDEX"))
+
+        // Warm once, then benchmark FTS5-backed queries over 10,000 stops.
+        _ = repository.stops(matchingName: "lodz", regionId: 1)
+
+        var polishMatches: [Stop] = []
+        var frenchMatches: [Stop] = []
+        var spanishMatches: [Stop] = []
+        var fuzzyMatches: [Stop] = []
+
+        let elapsed = ContinuousClock().measure {
+            polishMatches = repository.stops(matchingName: "lodz", regionId: 1)
+            frenchMatches = repository.stops(matchingName: "cafe du nord", regionId: 1)
+            spanishMatches = repository.stops(matchingName: "espana nino", regionId: 1)
+            fuzzyMatches = repository.searchStopsMatching("dabrowskiego", regionId: 1)
+        }
+
+        #expect(polishMatches.map(\.id) == ["1_target_pl"])
+        #expect(frenchMatches.map(\.id) == ["1_target_fr"])
+        #expect(spanishMatches.map(\.id) == ["1_target_es"])
+        #expect(fuzzyMatches.map(\.id) == ["1_target_pl"])
+        // Four separate end-to-end 10k-stop queries + Stop hydration should complete well within 200ms even on loaded CI runners.
+        #expect(elapsed < .milliseconds(200))
+    }
 }
 
 // swiftlint:enable force_try
