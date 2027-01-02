@@ -17,7 +17,10 @@ struct SearchListRowView: View {
     /// Icon sizes below are design points at the default text size; growth scales
     /// with Dynamic Type and is capped by `effectiveIconScale`.
     @ScaledMetric(relativeTo: .body) private var iconScale: CGFloat = 1
+    @ScaledMetric(relativeTo: .body) private var accessibilityRowSpacing: CGFloat = 6
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var isAccessibilitySize: Bool { dynamicTypeSize.isAccessibilitySize }
 
     /// Caps icon growth at accessibility sizes so icons stay legible without
     /// crowding wrapped text into a narrow column.
@@ -63,16 +66,38 @@ struct SearchListRowView: View {
             }
             row.action?()
         } label: {
-            HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: 12) {
-                leadingIcon
-                labelStack()
-                Spacer()
-                if row.accessory == .disclosureIndicator {
-                    Image(systemName: "chevron.forward")
-                        .font(.footnote)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(brandColor)
-                        .accessibilityHidden(true) // the button trait already says it acts
+            Group {
+                if isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: accessibilityRowSpacing) {
+                        if row.icon != nil || row.accessory == .disclosureIndicator {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(alignment: .center, spacing: 8) {
+                                    leadingIcon
+                                    Spacer(minLength: 8)
+                                    if row.accessory == .disclosureIndicator {
+                                        disclosureChevron
+                                    }
+                                }
+                                VStack(alignment: .leading, spacing: accessibilityRowSpacing) {
+                                    leadingIcon
+                                    if row.accessory == .disclosureIndicator {
+                                        disclosureChevron
+                                    }
+                                }
+                            }
+                        }
+                        labelStack()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    HStack(alignment: .center, spacing: 12) {
+                        leadingIcon
+                        labelStack()
+                        Spacer()
+                        if row.accessory == .disclosureIndicator {
+                            disclosureChevron
+                        }
+                    }
                 }
             }
             .frame(minHeight: accessibilityMinRowHeight)
@@ -85,12 +110,32 @@ struct SearchListRowView: View {
         .accessibilityAddTraits(.isButton)
     }
 
+    private var disclosureChevron: some View {
+        Image(systemName: "chevron.forward")
+            .font(.footnote)
+            .fontWeight(.semibold)
+            .foregroundStyle(brandColor)
+            .accessibilityHidden(true) // the button trait already says it acts
+    }
+
     /// Non-interactive status row — no results.
     private var statusRow: some View {
-        HStack(spacing: 12) {
-            leadingIcon
-            labelStack(titleColor: .secondary)
-            Spacer()
+        Group {
+            if isAccessibilitySize {
+                VStack(alignment: .leading, spacing: accessibilityRowSpacing) {
+                    if row.icon != nil {
+                        leadingIcon
+                    }
+                    labelStack(titleColor: .secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(spacing: 12) {
+                    leadingIcon
+                    labelStack(titleColor: .secondary)
+                    Spacer()
+                }
+            }
         }
     }
 
@@ -99,19 +144,50 @@ struct SearchListRowView: View {
         Button {
             row.action?()
         } label: {
-            HStack(spacing: 16) {
-                leadingIcon
-                labelStack(
-                    spacing: 4,
-                    titleFont: .subheadline,
-                    subtitleFont: .footnote.bold(),
-                    subtitleColor: brandColor
-                )
+            Group {
+                if isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: accessibilityRowSpacing) {
+                        if row.icon != nil || row.action != nil {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(alignment: .center, spacing: 8) {
+                                    leadingIcon
+                                    Spacer(minLength: 8)
+                                    if row.action != nil {
+                                        retryBadge
+                                    }
+                                }
+                                VStack(alignment: .leading, spacing: accessibilityRowSpacing) {
+                                    leadingIcon
+                                    if row.action != nil {
+                                        retryBadge
+                                    }
+                                }
+                            }
+                        }
+                        labelStack(
+                            spacing: 4,
+                            titleFont: .subheadline,
+                            subtitleFont: .footnote.bold(),
+                            subtitleColor: brandColor
+                        )
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    HStack(spacing: 16) {
+                        leadingIcon
+                        labelStack(
+                            spacing: 4,
+                            titleFont: .subheadline,
+                            subtitleFont: .footnote.bold(),
+                            subtitleColor: brandColor
+                        )
 
-                Spacer()
+                        Spacer()
 
-                if row.action != nil {
-                    retryBadge
+                        if row.action != nil {
+                            retryBadge
+                        }
+                    }
                 }
             }
             .padding(.vertical, 8)
@@ -139,13 +215,42 @@ struct SearchListRowView: View {
 
     /// Animated loading indicator row.
     private var loadingRow: some View {
-        HStack(spacing: 12) {
-            ProgressView()
-                .controlSize(.small)
-            if let title = row.title {
-                Text(title)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        Group {
+            if isAccessibilitySize {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        ProgressView()
+                            .controlSize(.small)
+                        if let title = row.title {
+                            Text(title)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: accessibilityRowSpacing) {
+                        ProgressView()
+                            .controlSize(.small)
+                        if let title = row.title {
+                            Text(title)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(spacing: 12) {
+                    ProgressView()
+                        .controlSize(.small)
+                    if let title = row.title {
+                        Text(title)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
         }
         .frame(minHeight: accessibilityMinRowHeight)
@@ -156,14 +261,45 @@ struct SearchListRowView: View {
         Button(role: .destructive) {
             row.action?()
         } label: {
-            HStack(spacing: 12) {
-                if let icon = row.icon, case let .system(name) = icon {
-                    Image(systemName: name)
-                        .accessibilityHidden(true)
-                }
-                if let title = row.title {
-                    Text(title)
-                        .fixedSize(horizontal: false, vertical: true)
+            Group {
+                if isAccessibilitySize {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            if let icon = row.icon, case let .system(name) = icon {
+                                Image(systemName: name)
+                                    .accessibilityHidden(true)
+                            }
+                            if let title = row.title {
+                                Text(title)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: accessibilityRowSpacing) {
+                            if let icon = row.icon, case let .system(name) = icon {
+                                Image(systemName: name)
+                                    .accessibilityHidden(true)
+                            }
+                            if let title = row.title {
+                                Text(title)
+                                    .multilineTextAlignment(.leading)
+                                    .lineLimit(nil)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    HStack(spacing: 12) {
+                        if let icon = row.icon, case let .system(name) = icon {
+                            Image(systemName: name)
+                                .accessibilityHidden(true)
+                        }
+                        if let title = row.title {
+                            Text(title)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
             }
             .frame(minHeight: accessibilityMinRowHeight)

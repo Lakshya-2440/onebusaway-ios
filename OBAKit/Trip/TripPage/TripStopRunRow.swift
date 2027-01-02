@@ -14,19 +14,29 @@ import OBAKitCore
 /// the row so the wording is testable without rendering anything.
 enum TripStopRunCopy {
 
-    /// "12 stops • 9:52 AM – 10:22 AM", or just "12 stops" when the feed gave
-    /// none of the run's stops a time.
-    static func title(for group: TripStopListModel.CollapsedGroup, time: (Date) -> String) -> String {
-        let count = CountPlural.format(
+    /// Just the localized stop count, e.g. "12 stops".
+    static func countText(for group: TripStopListModel.CollapsedGroup) -> String {
+        CountPlural.format(
             OBALoc("trip_page.stop_list.run_count_fmt", value: "%d stops", comment: "Count in a collapsed run of stops on the trip page, e.g. '12 stops'. %d is the number of stops. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback."),
             count: group.rows.count
         )
-        let range = timeRange(
+    }
+
+    /// The localized time range, e.g. "9:52 AM – 10:22 AM", or `nil` when none
+    /// of the run's stops carry a time.
+    static func timeRangeText(for group: TripStopListModel.CollapsedGroup, time: (Date) -> String) -> String? {
+        timeRange(
             for: group,
             time: time,
             format: OBALoc("trip_page.stop_list.run_time_range_fmt", value: "%1$@ – %2$@", comment: "Time range of a collapsed run of stops on the trip page. %1$@ is the first stop's time, %2$@ the last's.")
         )
-        guard let range else { return count }
+    }
+
+    /// "12 stops • 9:52 AM – 10:22 AM", or just "12 stops" when the feed gave
+    /// none of the run's stops a time.
+    static func title(for group: TripStopListModel.CollapsedGroup, time: (Date) -> String) -> String {
+        let count = countText(for: group)
+        guard let range = timeRangeText(for: group, time: time) else { return count }
         return String(
             format: OBALoc("trip_page.stop_list.run_summary_fmt", value: "%1$@ • %2$@", comment: "A collapsed run of stops on the trip page: %1$@ is the count ('12 stops'), %2$@ the time range ('9:52 AM – 10:22 AM')."),
             count, range
@@ -82,26 +92,30 @@ struct TripStopRunRow: View {
     let onToggle: () -> Void
 
     @Environment(\.obaFormatters) private var formatters
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @ScaledMetric(relativeTo: .body) private var gapDotSize: CGFloat = 3
+    @ScaledMetric(relativeTo: .body) private var accessibilityRowSpacing: CGFloat = 4
 
     private func time(_ date: Date) -> String { formatters.timeFormatter.string(from: date) }
+
+    private var textColor: Color {
+        group.isPassed ? Color(uiColor: .tertiaryLabel) : .secondary
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.down")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.tertiary)
+            .rotationEffect(.degrees(isExpanded ? 180 : 0))
+    }
 
     var body: some View {
         HStack(spacing: 12) {
             connector
             VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Text(TripStopRunCopy.title(for: group, time: time))
-                        .font(.subheadline)
-                        .foregroundStyle(group.isPassed ? Color(uiColor: .tertiaryLabel) : .secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.down")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
-                }
-                .padding(.vertical, StopTripSpacing.stopRowVertical(compactMode))
+                rowContent
+                    .padding(.vertical, StopTripSpacing.stopRowVertical(compactMode))
                 // A run is never the last line: the vehicle's stop or the rider's
                 // stop always follows it.
                 Divider()
@@ -109,6 +123,7 @@ struct TripStopRunRow: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, 14)
+        .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
         .onTapGesture(perform: onToggle)
         .accessibilityElement(children: .ignore)
@@ -116,6 +131,83 @@ struct TripStopRunRow: View {
         .accessibilityValue(TripStopRunCopy.accessibilityValue(isExpanded: isExpanded))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { onToggle() }
+    }
+
+    @ViewBuilder
+    private var rowContent: some View {
+        let countText = TripStopRunCopy.countText(for: group)
+        let rangeText = TripStopRunCopy.timeRangeText(for: group, time: time)
+
+        if dynamicTypeSize.isAccessibilitySize {
+            // Accessibility layout: count + chevron share the top line when they
+            // fit horizontally (falling back vertically at AX4–AX5 if needed),
+            // and the time range gets its own full-width line underneath.
+            VStack(alignment: .leading, spacing: accessibilityRowSpacing) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(countText)
+                            .font(.subheadline)
+                            .foregroundStyle(textColor)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 8)
+                        chevron
+                    }
+                    VStack(alignment: .leading, spacing: accessibilityRowSpacing) {
+                        chevron
+                        Text(countText)
+                            .font(.subheadline)
+                            .foregroundStyle(textColor)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if let rangeText {
+                    Text(rangeText)
+                        .font(.subheadline)
+                        .foregroundStyle(textColor)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            // Standard sizes stay a crisp single horizontal line whenever the
+            // combined summary + chevron fits, falling back to stacked count
+            // and time range for long localized strings or narrow screens.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text(TripStopRunCopy.title(for: group, time: time))
+                        .font(.subheadline)
+                        .foregroundStyle(textColor)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                    chevron
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(countText)
+                            .font(.subheadline)
+                            .foregroundStyle(textColor)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let rangeText {
+                            Text(rangeText)
+                                .font(.subheadline)
+                                .foregroundStyle(textColor)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    chevron
+                }
+            }
+        }
     }
 
     /// The rail runs straight through, with a short column of dots standing in

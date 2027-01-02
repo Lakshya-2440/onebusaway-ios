@@ -25,25 +25,25 @@ struct RouteListRow: View {
     let action: () -> Void
 
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    @ScaledMetric(relativeTo: .body) private var accessibilityStackSpacing: CGFloat = 6
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var isAccessibilitySize: Bool { dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: hasLines ? .top : .center, spacing: 12) {
-                badge
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(route.displayName)
-                        .font(.body)
-                        .foregroundStyle(.primary)
-                    if let subtitle, !hasLines {
-                        Text(subtitle)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+            Group {
+                if isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: accessibilityStackSpacing) {
+                        badge
+                        textStack
                     }
-                    if let departures {
-                        // Read as the row's value, in words.
-                        SavedRouteLines(content: departures)
-                            .accessibilityHidden(true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    HStack(alignment: hasLines ? .top : .center, spacing: 12) {
+                        badge
+                        textStack
                     }
                 }
             }
@@ -54,6 +54,30 @@ struct RouteListRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityValue([Self.spokenMode(for: route), departures?.spokenText].compactMap { $0 }.joined(separator: ". "))
         .accessibilityHint(Strings.routesOnMapRowHint)
+    }
+
+    private var textStack: some View {
+        VStack(alignment: .leading, spacing: isAccessibilitySize ? 4 : 2) {
+            Text(route.displayName)
+                .font(.body)
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.leading)
+                .lineLimit(isAccessibilitySize ? nil : 2)
+                .fixedSize(horizontal: false, vertical: isAccessibilitySize)
+            if let subtitle, !hasLines {
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(isAccessibilitySize ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: isAccessibilitySize)
+            }
+            if let departures {
+                // Read as the row's value, in words.
+                SavedRouteLines(content: departures)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
     private var hasLines: Bool { departures?.lines.isEmpty == false }

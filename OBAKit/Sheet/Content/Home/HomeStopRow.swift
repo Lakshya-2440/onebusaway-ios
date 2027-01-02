@@ -20,6 +20,9 @@ struct HomeStopRow: View {
     let onSelect: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var accessibilityStackSpacing: CGFloat = 6
+
+    private var isAccessibilitySize: Bool { typeSize.isAccessibilitySize }
 
     /// Name, direction, routes, and stop ID — the same label the map pins use.
     ///
@@ -32,29 +35,31 @@ struct HomeStopRow: View {
 
     var body: some View {
         Button(action: onSelect) {
-            HStack(spacing: 12) {
-                // Untinted squircle icon: it is drawn with its own colors
-                Image(uiImage: Icons.squircleTransportIcon(for: stop.prioritizedRouteTypeForDisplay))
-                    .frame(width: Icons.squircleIconSize, height: Icons.squircleIconSize)
-
-                // Title and subtitle stack
-                VStack(alignment: .leading, spacing: 0) {
-                    // No limit at accessibility sizes, as `HomeNearbyDepartureRow`
-                    // has none: two lines there hold a word or two.
-                    Text(stop.name)
-                        .font(.stopRowTitle)
-                        .foregroundStyle(.primary)
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-
-                    Text(stop.subtitle(separator: " · "))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            Group {
+                if isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: accessibilityStackSpacing) {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .center, spacing: 8) {
+                                transportIcon
+                                Spacer(minLength: 8)
+                                HomeRowChevron()
+                            }
+                            VStack(alignment: .leading, spacing: accessibilityStackSpacing) {
+                                transportIcon
+                                HomeRowChevron()
+                            }
+                        }
+                        labelStack
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    HStack(spacing: 12) {
+                        transportIcon
+                        labelStack
+                        Spacer()
+                        HomeRowChevron()
+                    }
                 }
-
-                Spacer()
-
-                HomeRowChevron()
             }
             .contentShape(.rect)
         }
@@ -62,6 +67,32 @@ struct HomeStopRow: View {
         .accessibilityElement()
         .accessibilityLabel(accessibilityLabelText)
         .accessibilityAddTraits(.isButton)
+    }
+
+    private var transportIcon: some View {
+        // Untinted squircle icon: it is drawn with its own colors
+        Image(uiImage: Icons.squircleTransportIcon(for: stop.prioritizedRouteTypeForDisplay))
+            .frame(width: Icons.squircleIconSize, height: Icons.squircleIconSize)
+    }
+
+    private var labelStack: some View {
+        VStack(alignment: .leading, spacing: isAccessibilitySize ? 2 : 0) {
+            // No limit at accessibility sizes, as `HomeNearbyDepartureRow`
+            // has none: two lines there hold a word or two.
+            Text(stop.name)
+                .font(.stopRowTitle)
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.leading)
+                .lineLimit(isAccessibilitySize ? nil : 2)
+                .fixedSize(horizontal: false, vertical: isAccessibilitySize)
+
+            Text(stop.subtitle(separator: " · "))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.leading)
+                .lineLimit(isAccessibilitySize ? nil : 2)
+                .fixedSize(horizontal: false, vertical: isAccessibilitySize)
+        }
     }
 }
 
@@ -74,36 +105,71 @@ struct HomeAlarmRow: View {
     let onSelect: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var accessibilityStackSpacing: CGFloat = 6
+
+    private var isAccessibilitySize: Bool { typeSize.isAccessibilitySize }
 
     /// The darker brand green, as Explore's tiles use it on a pale fill.
     private let brand = Color(uiColor: ThemeColors.shared.brandAccent)
 
     var body: some View {
         Button(action: onSelect) {
-            HStack(spacing: 12) {
-                Image(systemName: "alarm")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(brand)
-                    .frame(width: Icons.squircleIconSize, height: Icons.squircleIconSize)
-                    .background(brand.opacity(0.14), in: .rect(cornerRadius: Icons.squircleIconSize * Icons.squircleCornerRadiusRatio))
-                    .accessibilityHidden(true)
-
-                Text(title)
-                    .font(.stopRowTitle)
-                    .foregroundStyle(.primary)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-
-                Spacer()
-
-                if isLoading {
-                    ProgressView()
+            Group {
+                if isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: accessibilityStackSpacing) {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .center, spacing: 8) {
+                                alarmIcon
+                                Spacer(minLength: 8)
+                                trailingAccessory
+                            }
+                            VStack(alignment: .leading, spacing: accessibilityStackSpacing) {
+                                alarmIcon
+                                trailingAccessory
+                            }
+                        }
+                        titleText
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    HomeRowChevron()
+                    HStack(spacing: 12) {
+                        alarmIcon
+                        titleText
+                        Spacer()
+                        trailingAccessory
+                    }
                 }
             }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+    }
+
+    private var alarmIcon: some View {
+        Image(systemName: "alarm")
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(brand)
+            .frame(width: Icons.squircleIconSize, height: Icons.squircleIconSize)
+            .background(brand.opacity(0.14), in: .rect(cornerRadius: Icons.squircleIconSize * Icons.squircleCornerRadiusRatio))
+            .accessibilityHidden(true)
+    }
+
+    private var titleText: some View {
+        Text(title)
+            .font(.stopRowTitle)
+            .foregroundStyle(.primary)
+            .multilineTextAlignment(.leading)
+            .lineLimit(isAccessibilitySize ? nil : 2)
+            .fixedSize(horizontal: false, vertical: isAccessibilitySize)
+    }
+
+    @ViewBuilder
+    private var trailingAccessory: some View {
+        if isLoading {
+            ProgressView()
+        } else {
+            HomeRowChevron()
+        }
     }
 }
 

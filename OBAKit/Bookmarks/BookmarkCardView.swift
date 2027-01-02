@@ -27,6 +27,8 @@ struct BookmarkCardView: View {
     @ScaledMetric(relativeTo: .caption) private var chipCornerRadius: CGFloat = 8
     /// The route badge's width: `RouteBadgeView`'s 44 points, scaled as it scales them.
     @ScaledMetric(relativeTo: .body) private var badgeWidth: CGFloat = 44
+    /// Vertical spacing between stacked tokens in accessibility sizes.
+    @ScaledMetric(relativeTo: .body) private var accessibilityStackSpacing: CGFloat = 6
     /// The space between the badge and the name.
     private static let badgeSpacing: CGFloat = 12
     @State private var flashing = false
@@ -151,47 +153,84 @@ struct BookmarkCardView: View {
     }
 
     /// Accessibility-size layout mirroring `GroupedListView.headerPrimaryRow`:
-    /// badge and countdown become glance tokens on the first line, with the
-    /// name, time, and adherence stacked below.
+    /// badge and countdown share the first line when they fit horizontally,
+    /// falling back to a vertical stack at the largest AX sizes so neither
+    /// clips; name, time, and adherence always span the full row width below.
     private var accessibilityPrimaryRow: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .center) {
-                RouteBadgeView(
-                    routeShortName: row.routeBadgeName,
-                    routeColor: routeColor,
-                    routeTextColor: routeTextColor
-                )
-                Spacer(minLength: 8)
-                if let primary {
-                    countdownBadge(for: primary)
-                } else if let scheduledPrimary {
-                    scheduledCountdown(for: scheduledPrimary)
-                }
-            }
+        VStack(alignment: .leading, spacing: accessibilityStackSpacing) {
+            accessibilityHeader
             nameText
             if let primary {
                 timeText(DepartureTimeDisplay(arrivalDeparture: primary, formatters: formatters))
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
                 statusText(for: DepartureStatus(arrivalDeparture: primary))
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
             } else if let scheduledPrimary {
                 scheduledTimeText(scheduledPrimary)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
                 statusText(for: Self.timetableStatus)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 loadingText
             }
             destinationLine
             savedArrivalsLine
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var accessibilityHeader: some View {
+        if primary != nil || scheduledPrimary != nil {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 8) {
+                    routeBadge
+                    Spacer(minLength: 8)
+                    accessibilityCountdown
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(alignment: .leading, spacing: accessibilityStackSpacing) {
+                    routeBadge
+                    accessibilityCountdown
+                }
+            }
+        } else {
+            routeBadge
+        }
+    }
+
+    private var routeBadge: some View {
+        RouteBadgeView(
+            routeShortName: row.routeBadgeName,
+            routeColor: routeColor,
+            routeTextColor: routeTextColor
+        )
+    }
+
+    @ViewBuilder
+    private var accessibilityCountdown: some View {
+        if let primary {
+            countdownBadge(for: primary)
+        } else if let scheduledPrimary {
+            scheduledCountdown(for: scheduledPrimary)
+        }
     }
 
     private var nameText: some View {
-        HStack(spacing: 4) {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
             if row.isPinned {
                 BookmarkPinIndicator()
             }
             Text(row.name)
                 .font(.stopRowTitle)
                 .foregroundStyle(.primary)
+                .multilineTextAlignment(.leading)
                 .lineLimit(isAccessibilitySize ? nil : 2)
+                .fixedSize(horizontal: false, vertical: isAccessibilitySize)
         }
     }
 
@@ -218,12 +257,19 @@ struct BookmarkCardView: View {
                 }
             }
         } else if let scheduledPrimary {
-            HStack(spacing: 6) {
-                scheduledTimeText(scheduledPrimary)
-                Text("·")
-                    .font(.footnote)
-                    .foregroundStyle(.tertiary)
-                statusText(for: Self.timetableStatus)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    scheduledTimeText(scheduledPrimary)
+                    Text("·")
+                        .font(.footnote)
+                        .foregroundStyle(.tertiary)
+                    statusText(for: Self.timetableStatus)
+                }
+                .fixedSize()
+                VStack(alignment: .leading, spacing: 1) {
+                    scheduledTimeText(scheduledPrimary)
+                    statusText(for: Self.timetableStatus)
+                }
             }
         } else {
             loadingText
@@ -267,7 +313,9 @@ struct BookmarkCardView: View {
                     // Points into the text, so it follows reading direction.
                     .flipsForRightToLeftLayoutDirection(true)
                 Text(text)
+                    .multilineTextAlignment(.leading)
                     .lineLimit(isAccessibilitySize ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: isAccessibilitySize)
             }
             .font(.footnote.weight(.medium))
             .foregroundStyle(destinationColor)
@@ -290,7 +338,9 @@ struct BookmarkCardView: View {
                 Image(systemName: "wifi.slash")
                     .imageScale(.small)
                 Text(text)
+                    .multilineTextAlignment(.leading)
                     .lineLimit(isAccessibilitySize ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: isAccessibilitySize)
             }
             .font(.footnote)
             .foregroundStyle(.secondary)
@@ -307,6 +357,9 @@ struct BookmarkCardView: View {
             Text(text)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.leading)
+                .lineLimit(isAccessibilitySize ? nil : 2)
+                .fixedSize(horizontal: false, vertical: isAccessibilitySize)
         } else if row.savedArrivalsDate == nil {
             // Offline with no saved departures left, `savedArrivalsLine` says
             // it all: "No upcoming departures" would claim more than it knows.
@@ -325,6 +378,9 @@ struct BookmarkCardView: View {
         Text(Self.noDeparturesMessage(hasLoadedArrivalData: row.hasLoadedArrivalData))
             .font(.footnote)
             .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .lineLimit(isAccessibilitySize ? nil : 2)
+            .fixedSize(horizontal: false, vertical: isAccessibilitySize)
     }
 
     private func countdownBadge(for departure: ArrivalDeparture) -> some View {
@@ -447,9 +503,12 @@ struct StopBookmarkRow: View {
     @Environment(\.obaFormatters) private var formatters
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var badgeScale: CGFloat = 1
+    @ScaledMetric(relativeTo: .body) private var accessibilityStackSpacing: CGFloat = 8
+
+    private var isAccessibilitySize: Bool { typeSize.isAccessibilitySize }
 
     /// No limit at accessibility sizes, where two lines hold a word or two.
-    private var textLineLimit: Int? { typeSize.isAccessibilitySize ? nil : 2 }
+    private var textLineLimit: Int? { isAccessibilitySize ? nil : 2 }
 
     var body: some View {
         if row.redrawsWithClock {
@@ -464,60 +523,88 @@ struct StopBookmarkRow: View {
         }
     }
 
-    private var content: some View {
-        let lines = row.stopDepartureLines(limit: Self.departureLimit, formatters: formatters)
-        return HStack(alignment: .center, spacing: 12) {
-            // Same rounded-square silhouette as RouteBadgeView so trip cards
-            // and stop rows share one visual anchor; brand color marks it as
-            // identity-less (no route).
-            Image(systemName: "mappin.and.ellipse")
-                .font(.system(size: 19 * badgeScale, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 44 * badgeScale, height: 44 * badgeScale)
-                .background(
-                    // White on `brand` is 2.8:1, under the 3:1 a glyph needs.
-                    Color(uiColor: ThemeColors.shared.brandAccent).gradient,
-                    in: RoundedRectangle(cornerRadius: 44 * badgeScale * 0.28, style: .continuous)
-                )
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 4) {
-                    if row.isPinned {
-                        BookmarkPinIndicator()
-                    }
-                    Text(row.name)
-                        .font(.stopRowTitle)
-                        .foregroundStyle(.primary)
-                        .lineLimit(textLineLimit)
+    private var stopPinBadge: some View {
+        // Same rounded-square silhouette as RouteBadgeView so trip cards
+        // and stop rows share one visual anchor; brand color marks it as
+        // identity-less (no route).
+        Image(systemName: "mappin.and.ellipse")
+            .font(.system(size: 19 * badgeScale, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 44 * badgeScale, height: 44 * badgeScale)
+            .background(
+                // White on `brand` is 2.8:1, under the 3:1 a glyph needs.
+                Color(uiColor: ThemeColors.shared.brandAccent).gradient,
+                in: RoundedRectangle(cornerRadius: 44 * badgeScale * 0.28, style: .continuous)
+            )
+    }
+
+    private func detailsColumn(lines: [StopBookmarkDeparture]) -> some View {
+        VStack(alignment: .leading, spacing: isAccessibilitySize ? 6 : 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if row.isPinned {
+                    BookmarkPinIndicator()
                 }
-                if lines.isEmpty {
-                    if let subtitle = row.routesSubtitle {
-                        Text(subtitle)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(textLineLimit)
-                    }
-                } else {
-                    StopDepartureLines(lines: lines)
-                }
-                if let statusText = row.stopStatusText(hasLines: !lines.isEmpty) {
-                    Text(statusText)
+                Text(row.name)
+                    .font(.stopRowTitle)
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(textLineLimit)
+                    .fixedSize(horizontal: false, vertical: isAccessibilitySize)
+            }
+            if lines.isEmpty {
+                if let subtitle = row.routesSubtitle {
+                    Text(subtitle)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
                         .lineLimit(textLineLimit)
+                        .fixedSize(horizontal: false, vertical: isAccessibilitySize)
                 }
-                if let savedText = formatters.savedArrivalsText(for: row) {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Image(systemName: "wifi.slash")
-                            .imageScale(.small)
-                        Text(savedText)
-                            .lineLimit(textLineLimit)
-                    }
+            } else {
+                StopDepartureLines(lines: lines)
+            }
+            if let statusText = row.stopStatusText(hasLines: !lines.isEmpty) {
+                Text(statusText)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                }
-                BookmarkAlertLine(row: row, onSelect: onSelectAlert)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(textLineLimit)
+                    .fixedSize(horizontal: false, vertical: isAccessibilitySize)
             }
-            Spacer(minLength: 0)
+            if let savedText = formatters.savedArrivalsText(for: row) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Image(systemName: "wifi.slash")
+                        .imageScale(.small)
+                    Text(savedText)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(textLineLimit)
+                        .fixedSize(horizontal: false, vertical: isAccessibilitySize)
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
+            BookmarkAlertLine(row: row, onSelect: onSelectAlert)
+        }
+    }
+
+    private var content: some View {
+        let lines = row.stopDepartureLines(limit: Self.departureLimit, formatters: formatters)
+        return Group {
+            if isAccessibilitySize {
+                // At accessibility sizes the scaled pin badge moves onto its own
+                // top line so the stop name and departures get the full row width.
+                VStack(alignment: .leading, spacing: accessibilityStackSpacing) {
+                    stopPinBadge
+                    detailsColumn(lines: lines)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(alignment: .center, spacing: 12) {
+                    stopPinBadge
+                    detailsColumn(lines: lines)
+                    Spacer(minLength: 0)
+                }
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityLabel(base: formatters.accessibilityLabel(for: row)))
@@ -564,6 +651,9 @@ struct StopDepartureLines: View {
         Text(line.routeAndHeadsign)
             .font(.footnote)
             .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
     }
 
     private func countdown(_ line: StopBookmarkDeparture) -> some View {

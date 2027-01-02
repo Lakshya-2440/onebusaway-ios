@@ -175,10 +175,15 @@ struct TripStopRow: View {
             connector
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if dynamicTypeSize.isAccessibilitySize {
                         name
-                        Spacer(minLength: 8)
-                        time
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            name
+                            Spacer(minLength: 8)
+                            time
+                        }
                     }
                     if let feasibility = row.transferFeasibility {
                         // Only the symbol takes the status colour: as text,
@@ -204,6 +209,7 @@ struct TripStopRow: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, 14)
+        .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)
         .accessibilityElement(children: .ignore)
@@ -221,8 +227,10 @@ struct TripStopRow: View {
             Text(row.name)
                 .font(.subheadline.weight((row.isUserStop || row.isBoardingStop) ? .heavy : .regular))
                 .foregroundStyle(isBehind ? Color(uiColor: .tertiaryLabel) : .primary)
+                .multilineTextAlignment(.leading)
                 // No limit at accessibility sizes, where the name has the row's width.
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
             if dynamicTypeSize.isAccessibilitySize {
                 timeText
             }
@@ -244,12 +252,11 @@ struct TripStopRow: View {
                 .font(.subheadline)
                 .foregroundStyle(isBehind ? Color(uiColor: .tertiaryLabel) : .secondary)
                 .monospacedDigit()
-                // When the row runs out of width the HStack was breaking this
-                // column mid-token: "6:04 PM" set as "6:04 P" over "M". A clock
-                // time is one indivisible glyph run, so it takes its intrinsic
-                // width and the stop name (which wraps on word boundaries) absorbs
-                // the shortfall instead.
-                .fixedSize(horizontal: true, vertical: false)
+                // Below accessibility sizes, a clock time is one indivisible glyph
+                // run so it takes its intrinsic width beside the stop name. At
+                // accessibility sizes it owns the full line below and wraps if a
+                // long localized format exceeds a narrow width.
+                .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: dynamicTypeSize.isAccessibilitySize)
         }
     }
 
@@ -355,7 +362,9 @@ private struct TripAdjacentTripRow: View {
     let compactMode: Bool
     let onSelect: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var lineWidth = TripStopRailMetrics.lineWidth
+    @ScaledMetric(relativeTo: .body) private var accessibilityRowSpacing: CGFloat = 4
 
     var body: some View {
         HStack(spacing: 12) {
@@ -369,12 +378,27 @@ private struct TripAdjacentTripRow: View {
                 continuation
             }
             VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Text(row.title)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                Group {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: accessibilityRowSpacing) {
+                            accessory
+                            Text(row.title)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    accessory
+                    } else {
+                        HStack(spacing: 8) {
+                            Text(row.title)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            accessory
+                        }
+                    }
                 }
                 .padding(.vertical, StopTripSpacing.stopRowVertical(compactMode))
                 // Stop rows draw the rule below themselves, so the row above the
@@ -386,6 +410,7 @@ private struct TripAdjacentTripRow: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, 14)
+        .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)
         .accessibilityElement(children: .ignore)
