@@ -410,6 +410,30 @@
 			<string>لا تُعرض أي مغادرة سابقة</string>
 		</dict>
 	</dict>
+	<key>stop_page.corridor.a11y_headway_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>كل ~%d دقائق</string>
+			<key>many</key>
+			<string>كل ~%d دقيقة</string>
+			<key>one</key>
+			<string>كل ~دقيقة واحدة</string>
+			<key>other</key>
+			<string>كل ~%d دقيقة</string>
+			<key>two</key>
+			<string>كل ~دقيقتين</string>
+			<key>zero</key>
+			<string>كل ~%d دقيقة</string>
+		</dict>
+	</dict>
 	<key>stop_page.empty.no_departures_fmt</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

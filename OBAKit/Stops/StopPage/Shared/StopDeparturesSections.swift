@@ -290,7 +290,9 @@ struct StopDeparturesSections: View {
             .onAppear(perform: armEmptyStateFocus)
         } else {
             GroupedListView(
-                groups: content.routeGroups,
+                groups: content.sortType == .corridor
+                    ? content.corridorGroups.map(GroupedListView.CardGroup.init)
+                    : content.routeGroups.map(GroupedListView.CardGroup.init),
                 expandedGroupID: expandedGroupID,
                 highlightedDepartureID: highlightedDepartureID,
                 statusProvider: statusProvider,

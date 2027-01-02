@@ -63,6 +63,7 @@ final class LocalizationTests {
         "stop_page.past_toggle_show_a11y_fmt",
         "stop_page.a11y.past_shown_fmt",
         "stop_page.empty.no_departures_fmt",
+        "stop_page.corridor.a11y_headway_fmt",
         "data_migration_bulletin.report_summary_number_of_failures",
         "data_migration_bulletin.report_summary_number_of_successes",
         "map_controller.map_type.accessibility_value_with_layers_fmt",
@@ -632,6 +633,15 @@ final class LocalizationTests {
     /// Note this must use `String.localizedStringWithFormat`, not `String(format:)` — the
     /// latter resolves against the root plural rule, so `few`/`many` would be unreachable and
     /// the test would pass against a broken catalog.
+    @Test func `Polish corridor headway resolves singular, few and many forms`() throws {
+        let format = try #require(localizedFormat(forKey: "stop_page.corridor.a11y_headway_fmt", localization: "pl"))
+        let polish = Locale(identifier: "pl")
+
+        #expect(CountPlural.format(format, count: 1, locale: polish) == "Co ~1 minutę")
+        #expect(CountPlural.format(format, count: 3, locale: polish) == "Co ~3 minuty")
+        #expect(CountPlural.format(format, count: 5, locale: polish) == "Co ~5 minut")
+    }
+
     @Test func `Polish arrival countdown reaches its few and many forms`() throws {
         let format = try #require(localizedFormat(forKey: "stop_page.row.a11y_arrives_fmt", localization: "pl"))
         // The locale MUST be passed explicitly. `String.localizedStringWithFormat` selects the

@@ -2589,3 +2589,15 @@
 "trip.transfer.comfortable_fmt" = "%d 分鐘轉乘";
 "trip.transfer.tight_fmt" = "%d 分鐘緊湊轉乘";
 "trip.transfer.missed" = "錯過轉乘";
+
+/* VoiceOver combined headway summary on a corridor departure card. %d is the average number of minutes between departures. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback. */
+"stop_page.corridor.a11y_headway_fmt" = "約每 %d 分鐘";
+
+/* VoiceOver clause listing the transit routes combined in a corridor departure card. %@ is a localized list of route names. */
+"stop_page.corridor.a11y_routes_fmt" = "合併路線 %@";
+
+/* Combined headway summary shown on a corridor departure card. %d is the average number of minutes between departures. */
+"stop_page.corridor.headway_fmt" = "約每 %d 分鐘";
+
+/* Stop page mode toggle: grouped by shared headsign corridor */
+"stop_page.mode.corridor" = "走廊";

@@ -2589,3 +2589,15 @@
 "trip.transfer.comfortable_fmt" = "Chuyển tuyến %d phút";
 "trip.transfer.tight_fmt" = "Chuyển tuyến gấp %d phút";
 "trip.transfer.missed" = "Lỡ chuyến nối tiếp";
+
+/* VoiceOver combined headway summary on a corridor departure card. %d is the average number of minutes between departures. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback. */
+"stop_page.corridor.a11y_headway_fmt" = "Mỗi ~%d phút";
+
+/* VoiceOver clause listing the transit routes combined in a corridor departure card. %@ is a localized list of route names. */
+"stop_page.corridor.a11y_routes_fmt" = "Các tuyến kết hợp %@";
+
+/* Combined headway summary shown on a corridor departure card. %d is the average number of minutes between departures. */
+"stop_page.corridor.headway_fmt" = "Mỗi ~%d phút";
+
+/* Stop page mode toggle: grouped by shared headsign corridor */
+"stop_page.mode.corridor" = "Hành lang";

@@ -9,8 +9,8 @@
 
 import Foundation
 
-public enum StopSort: String, Codable {
-    case time, route
+public enum StopSort: String, Codable, CaseIterable, Sendable {
+    case time, route, corridor
 }
 
 /// Controls which arrivals/departures are displayed based on real-time data availability.

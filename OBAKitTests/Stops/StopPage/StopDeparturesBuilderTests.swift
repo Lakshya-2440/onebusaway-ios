@@ -393,6 +393,13 @@ final class StopDeparturesBuilderTests: OBATestCase {
         #expect(state.expandedGroupID == nil)
         #expect(userDefaults.string(forKey: StopPageLifecycleKeys.lastUsedStopSort) == "route")
         #expect(viewModel.stopPreferences.sortType == .route)
+
+        state.expandedGroupID = StopPageListBuilder.groupID(routeID: "1_100", headsign: "Downtown")
+        sections(viewModel).onChangeMode(.corridor)
+
+        #expect(state.expandedGroupID == nil)
+        #expect(userDefaults.string(forKey: StopPageLifecycleKeys.lastUsedStopSort) == "corridor")
+        #expect(viewModel.stopPreferences.sortType == .corridor)
     }
 
     @Test func `Tapping a route opens it, another route switches, and the open route closes`() {

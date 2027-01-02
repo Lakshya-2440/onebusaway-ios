@@ -261,9 +261,9 @@ struct StopPageView: View {
             userDefaults: userDefaults,
             transientToast: viewModel.transientToast
         )
-        // Reconcile the open route card against the live feed: when a refresh
-        // drops the expanded card from the list, clear the stale expansion.
-        .onChange(of: content.routeGroupIDs) { _, ids in
+        // Reconcile the open route or corridor card against the live feed: when
+        // a refresh drops the expanded card from the list, clear the stale expansion.
+        .onChange(of: content.activeGroupIDs) { _, ids in
             if let rid = expandedGroupID, !ids.contains(rid) { expandedGroupID = nil }
         }
         .stopDeparturesAccessibility(
@@ -419,12 +419,16 @@ struct StopDeparturesAccessibility: ViewModifier {
     /// renders past (when expanded) → missed → reachable, which is what this
     /// concatenation reproduces.
     private func rotorEntries() -> [(label: String, id: String)] {
-        if listContent.isGrouped {
+        switch listContent.sortType {
+        case .time:
+            let partition = StopPageListBuilder.chronologicalPartition(listContent.departures, walkMinutes: walkMinutes)
+            let rendered = (pastCollapsed ? [] : partition.past) + partition.missed + partition.reachable
+            return rendered.map { (rotorLabel(for: $0), $0.id) }
+        case .route:
             return listContent.routeGroups.map { (rotorLabel(for: $0.next), $0.id) }
+        case .corridor:
+            return listContent.corridorGroups.map { (rotorLabel(for: $0.next), $0.id) }
         }
-        let partition = StopPageListBuilder.chronologicalPartition(listContent.departures, walkMinutes: walkMinutes)
-        let rendered = (pastCollapsed ? [] : partition.past) + partition.missed + partition.reachable
-        return rendered.map { (rotorLabel(for: $0), $0.id) }
     }
 
     /// Spoken form of a departure's route, e.g. "Route 49 - University District".

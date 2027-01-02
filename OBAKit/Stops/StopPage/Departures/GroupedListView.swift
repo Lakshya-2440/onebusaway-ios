@@ -10,15 +10,53 @@
 import SwiftUI
 import OBAKitCore
 
-/// Grouped mode: one Section (= one inset-grouped card) per route, ordered by
-/// soonest departure (§4.9). Card header is the next departure; expansion
-/// lists every loaded departure; tapping one opens the shared trip panel.
+/// Grouped mode: one Section (= one inset-grouped card) per route or per
+/// shared headsign corridor, ordered by soonest departure (§4.9). Card header
+/// is the next departure (with combined headway and route summary in corridor
+/// mode); expansion lists every loaded departure; tapping one opens the shared
+/// trip panel.
 ///
 /// Plain-value view: it never touches `StopViewModel`. Everything it needs
 /// arrives as `let` values or closures so `StopPageView` remains the only
 /// observer of the view model.
 struct GroupedListView: View {
-    let groups: [StopPageListBuilder.RouteGroup<ArrivalDeparture>]
+    /// Display model shared by `.route` and `.corridor` grouped modes.
+    struct CardGroup: Identifiable {
+        let id: String
+        let headsign: String?
+        let departures: [ArrivalDeparture]
+        let headwayMinutes: Int?
+        let corridorRouteNames: [String]
+        let isCorridor: Bool
+
+        var next: ArrivalDeparture { departures[0] }
+        var upcoming: [ArrivalDeparture] { Array(departures.dropFirst()) }
+        var chips: [ArrivalDeparture] { Array(departures.dropFirst().prefix(3)) }
+        var isMultiRoute: Bool { corridorRouteNames.count > 1 }
+
+        init(_ routeGroup: StopPageListBuilder.RouteGroup<ArrivalDeparture>) {
+            self.id = routeGroup.id
+            self.headsign = routeGroup.headsign
+            self.departures = routeGroup.departures
+            self.headwayMinutes = nil
+            self.corridorRouteNames = []
+            self.isCorridor = false
+        }
+
+        init(_ corridorGroup: StopPageListBuilder.CorridorGroup<ArrivalDeparture>) {
+            self.id = corridorGroup.id
+            self.headsign = corridorGroup.headsign
+            self.departures = corridorGroup.departures
+            self.headwayMinutes = corridorGroup.headwayMinutes
+            var seen = Set<RouteID>()
+            self.corridorRouteNames = corridorGroup.departures.compactMap { departure in
+                seen.insert(departure.routeID).inserted ? departure.routeDisplayName : nil
+            }
+            self.isCorridor = true
+        }
+    }
+
+    let groups: [CardGroup]
     let expandedGroupID: String?
     let highlightedDepartureID: String?
     let statusProvider: (ArrivalDeparture) -> DepartureStatus
@@ -84,14 +122,14 @@ struct GroupedListView: View {
     // MARK: - Card header (the route's next departure)
 
     @ViewBuilder
-    private func cardHeader(_ group: StopPageListBuilder.RouteGroup<ArrivalDeparture>) -> some View {
+    private func cardHeader(_ group: CardGroup) -> some View {
         let next = group.next
         let status = statusProvider(next)
         let routeColor = Color(uiColor: next.route?.color ?? ThemeColors.shared.brand)
         let alarm = alarmLookup(next)
 
         VStack(alignment: .leading, spacing: StopTripSpacing.card(compactMode)) {
-            headerPrimaryRow(next: next, status: status, routeColor: routeColor)
+            headerPrimaryRow(group: group, status: status, routeColor: routeColor)
             headerChipsRow(group)
         }
         .padding(.vertical, 4)
@@ -141,28 +179,31 @@ struct GroupedListView: View {
             : OBALoc("stop_page.grouped.a11y_set_alarm", value: "Set alarm", comment: "VoiceOver custom action on a grouped route card's header that creates an alarm for the next departure.")
     }
 
-    /// Badge, headsign, scheduled time + adherence, and the big countdown.
-    /// At accessibility sizes the badge and countdown become glance tokens on
-    /// the first line, with the headsign and time/status stacked below.
-    private func headerPrimaryRow(next: ArrivalDeparture, status: DepartureStatus, routeColor: Color) -> some View {
-        VStack(alignment: .leading, spacing: StopTripSpacing.stack(compactMode)) {
+    /// Badge, headsign, scheduled time + adherence, optional corridor headway
+    /// summary, and the big countdown. At accessibility sizes the badge and
+    /// countdown become glance tokens on the first line, with the headsign,
+    /// time/status and corridor summary stacked below.
+    private func headerPrimaryRow(group: CardGroup, status: DepartureStatus, routeColor: Color) -> some View {
+        let next = group.next
+        return VStack(alignment: .leading, spacing: StopTripSpacing.stack(compactMode)) {
             if isAccessibilitySize {
                 HStack(alignment: .center) {
                     routeBadge(for: next, routeColor: routeColor)
                     Spacer(minLength: 8)
                     CountdownView(minutes: next.arrivalDepartureMinutes, isRealTime: status.isRealTime, color: Color(uiColor: status.color), caption: formatters.arrivalDepartureCaption(for: next.arrivalDepartureStatus, temporalState: next.temporalState))
                 }
-                headsignText(next)
+                headsignText(group)
                 DepartureTimeText(display: timeDisplay(next))
                     .font(.footnote).foregroundStyle(.secondary)
                 Text(status.label)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color(uiColor: status.color))
+                corridorSummaryRow(group)
             } else {
                 HStack(alignment: .center, spacing: StopTripSpacing.hStack(compactMode)) {
                     routeBadge(for: next, routeColor: routeColor)
                     VStack(alignment: .leading, spacing: StopTripSpacing.stack(compactMode)) {
-                        headsignText(next)
+                        headsignText(group)
                         HStack(spacing: 6) {
                             DepartureTimeText(display: timeDisplay(next))
                                 .font(.footnote).foregroundStyle(.secondary)
@@ -171,6 +212,7 @@ struct GroupedListView: View {
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(Color(uiColor: status.color))
                         }
+                        corridorSummaryRow(group)
                     }
                     Spacer(minLength: 8)
                     CountdownView(minutes: next.arrivalDepartureMinutes, isRealTime: status.isRealTime, color: Color(uiColor: status.color), caption: formatters.arrivalDepartureCaption(for: next.arrivalDepartureStatus, temporalState: next.temporalState))
@@ -179,12 +221,59 @@ struct GroupedListView: View {
         }
     }
 
-    private func routeBadge(for next: ArrivalDeparture, routeColor: Color) -> some View {
+    @ViewBuilder
+    private func corridorSummaryRow(_ group: CardGroup) -> some View {
+        if group.isCorridor && (group.headwayMinutes != nil || group.isMultiRoute) {
+            if isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    corridorHeadwayPill(group)
+                    corridorRoutesLabel(group)
+                }
+            } else {
+                HStack(spacing: 6) {
+                    corridorHeadwayPill(group)
+                    corridorRoutesLabel(group)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func corridorHeadwayPill(_ group: CardGroup) -> some View {
+        if let headway = group.headwayMinutes {
+            HStack(spacing: 4) {
+                Image(systemName: "clock.arrow.2.circlepath")
+                    .font(.caption2.weight(.semibold))
+                    .accessibilityHidden(true)
+                Text(StopPageAccessibilityCopy.corridorHeadwaySummary(minutes: headway))
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(Color(uiColor: ThemeColors.shared.brandTint))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color(uiColor: ThemeColors.shared.brandTint).opacity(0.12), in: Capsule())
+            .accessibilityIdentifier("corridor_headway_summary")
+        }
+    }
+
+    @ViewBuilder
+    private func corridorRoutesLabel(_ group: CardGroup) -> some View {
+        if group.isMultiRoute {
+            Text(group.corridorRouteNames.joined(separator: " · "))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(isAccessibilitySize ? nil : 1)
+                .accessibilityIdentifier("corridor_routes_summary")
+        }
+    }
+
+    private func routeBadge(for departure: ArrivalDeparture, routeColor: Color, size: CGFloat = 48) -> some View {
         RouteBadgeView(
-            routeShortName: next.routeDisplayName,
+            routeShortName: departure.routeDisplayName,
             routeColor: routeColor,
-            routeTextColor: next.route?.textColor.map { Color(uiColor: $0) },
-            size: 48,
+            routeTextColor: departure.route?.textColor.map { Color(uiColor: $0) },
+            size: size,
             reducedColors: reducedColors
         )
     }
@@ -192,8 +281,8 @@ struct GroupedListView: View {
     /// Clamped to two lines (the guide's "clamp + tap" choice); expanding the
     /// card reveals rows that lead to the full name. Not at accessibility
     /// sizes, where two lines hold only a word or two.
-    private func headsignText(_ next: ArrivalDeparture) -> some View {
-        Text(next.tripHeadsign ?? next.routeDisplayName)
+    private func headsignText(_ group: CardGroup) -> some View {
+        Text(group.headsign ?? group.next.tripHeadsign ?? group.next.routeDisplayName)
             .font(.stopRowTitle)
             .lineLimit(isAccessibilitySize ? nil : 2)
     }
@@ -204,7 +293,7 @@ struct GroupedListView: View {
     /// longer inferable from proximity alone) and the alarm pill + chevron
     /// drop to their own full-width line.
     @ViewBuilder
-    private func headerChipsRow(_ group: StopPageListBuilder.RouteGroup<ArrivalDeparture>) -> some View {
+    private func headerChipsRow(_ group: CardGroup) -> some View {
         if isAccessibilitySize {
             VStack(alignment: .leading, spacing: 8) {
                 if !group.chips.isEmpty {
@@ -232,10 +321,12 @@ struct GroupedListView: View {
         }
     }
 
-    private func chips(_ group: StopPageListBuilder.RouteGroup<ArrivalDeparture>) -> some View {
+    private func chips(_ group: CardGroup) -> some View {
         ForEach(group.chips, id: \.id) { chip in
             let chipStatus = statusProvider(chip)
-            StatusGlyphLabel(text: Formatters.shortMinutesText(chip.arrivalDepartureMinutes), status: chipStatus)
+            let minutesText = Formatters.shortMinutesText(chip.arrivalDepartureMinutes)
+            let label = group.isMultiRoute ? "\(chip.routeDisplayName) · \(minutesText)" : minutesText
+            StatusGlyphLabel(text: label, status: chipStatus)
                 .font(.caption.weight(.heavy)).monospacedDigit()
                 .foregroundStyle(Color(uiColor: chipStatus.color))
                 .padding(.horizontal, 8).padding(.vertical, 3)
@@ -243,7 +334,7 @@ struct GroupedListView: View {
         }
     }
 
-    private func expandChevron(_ group: StopPageListBuilder.RouteGroup<ArrivalDeparture>) -> some View {
+    private func expandChevron(_ group: CardGroup) -> some View {
         Image(systemName: "chevron.down")
             .font(.footnote.weight(.bold))
             .foregroundStyle(.tertiary)
@@ -278,9 +369,10 @@ struct GroupedListView: View {
 
     @ViewBuilder
     // swiftlint:disable:next function_body_length
-    private func expandedRows(_ group: StopPageListBuilder.RouteGroup<ArrivalDeparture>) -> some View {
+    private func expandedRows(_ group: CardGroup) -> some View {
         ForEach(group.departures, id: \.id) { departure in
             let status = statusProvider(departure)
+            let rowRouteColor = Color(uiColor: departure.route?.color ?? ThemeColors.shared.brand)
             // Unary root; the accessibility-size branch stacks the row the
             // same way the departure rows do — glance tokens (alarm circle,
             // countdown, chevron) on the first line, time + status below.
@@ -288,6 +380,9 @@ struct GroupedListView: View {
                 if isAccessibilitySize {
                     HStack(spacing: 12) {
                         alarmIcon(for: departure)
+                        if group.isMultiRoute {
+                            routeBadge(for: departure, routeColor: rowRouteColor, size: 32)
+                        }
                         Spacer(minLength: 8)
                         CountdownView(minutes: departure.arrivalDepartureMinutes, isRealTime: status.isRealTime, color: Color(uiColor: status.color), emphasized: false, caption: formatters.arrivalDepartureCaption(for: departure.arrivalDepartureStatus, temporalState: departure.temporalState))
                         tripChevron(departure)
@@ -303,6 +398,9 @@ struct GroupedListView: View {
                 } else {
                     HStack(spacing: 12) {
                         alarmIcon(for: departure)
+                        if group.isMultiRoute {
+                            routeBadge(for: departure, routeColor: rowRouteColor, size: 32)
+                        }
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 4) {
                                 DepartureTimeText(display: timeDisplay(departure))
@@ -399,10 +497,10 @@ struct GroupedListView: View {
         )
     }
 
-    private func groupAccessibilityLabel(_ group: StopPageListBuilder.RouteGroup<ArrivalDeparture>, status: DepartureStatus) -> String {
+    private func groupAccessibilityLabel(_ group: CardGroup, status: DepartureStatus) -> String {
         var label = StopPageAccessibilityCopy.groupedCardIdentity(
             routeShortName: group.next.routeDisplayName,
-            headsign: group.next.tripHeadsign ?? "",
+            headsign: group.headsign ?? group.next.tripHeadsign ?? "",
             minutes: group.next.arrivalDepartureMinutes,
             arrivalDepartureStatus: group.next.arrivalDepartureStatus,
             adherence: status.accessibilityStatusDescription,
@@ -412,6 +510,14 @@ struct GroupedListView: View {
         // labels: this format string ends in a full stop, and VoiceOver's pause
         // there keeps the time attached to the card rather than to the count.
         label += " " + timeDisplay(group.next).accessibilityTimeDescription
+        if group.isCorridor {
+            if let routesClause = StopPageAccessibilityCopy.corridorRoutesAccessibility(group.corridorRouteNames) {
+                label += ", " + routesClause
+            }
+            if let headway = group.headwayMinutes {
+                label += ", " + StopPageAccessibilityCopy.corridorHeadwayAccessibility(minutes: headway)
+            }
+        }
         if isTransferTrip(group.next) {
             label += ", " + OBALoc("stop_page.row.a11y_transfer_trip", value: "your transfer trip", comment: "VoiceOver clause appended to a departure row that matches the rider's inbound transfer trip.")
         }
@@ -421,7 +527,12 @@ struct GroupedListView: View {
         }
         // The chips, which otherwise reach VoiceOver only as a count. Their own
         // sentences, after a full stop, so they don't run on from the time above.
-        if let following = StopPageAccessibilityCopy.followingDepartures(group.chips, formatters: formatters, status: statusProvider) {
+        if let following = StopPageAccessibilityCopy.followingDepartures(
+            group.chips,
+            formatters: formatters,
+            includeRouteNames: group.isMultiRoute,
+            status: statusProvider
+        ) {
             label += ". " + following
         }
         return label

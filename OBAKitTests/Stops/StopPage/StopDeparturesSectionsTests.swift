@@ -126,7 +126,7 @@ final class StopDeparturesSectionsTests: OBATestCase {
             survey: survey,
             serviceAlerts: serviceAlerts,
             onDemandServices: [],
-            sortType: content.isGrouped ? .route : .time,
+            sortType: content.sortType,
             walkMinutes: walkMinutes,
             pillDirections: .none,
             minutesAfter: 30,
@@ -276,6 +276,16 @@ final class StopDeparturesSectionsTests: OBATestCase {
         let list = try host(sections(content(departures: departures, sortType: .route)))
 
         #expect(list.rowsPerSection == [1, 1, 1, 1])
+    }
+
+    @Test func `Corridor mode combines routes by headsign into corridor cards`() throws {
+        let departures = try upcomingDepartures()
+        let expectedCorridors = StopPageListBuilder.corridorGroups(departures).count
+
+        let list = try host(sections(content(departures: departures, sortType: .corridor)))
+
+        // Header + N corridor cards + footer.
+        #expect(list.rowsPerSection == [1] + Array(repeating: 1, count: expectedCorridors) + [1])
     }
 
     /// The map's stop sheet: its header carries the sort, and each missed row

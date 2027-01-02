@@ -297,7 +297,7 @@ struct StopDetailsSheetView: View {
             )
             .keepsScreenAwake()
             .environment(\.obaFormatters, formatters)
-            .onChange(of: content.routeGroupIDs) { _, ids in reconcileExpandedGroup(against: ids) }
+            .onChange(of: content.activeGroupIDs) { _, ids in reconcileExpandedGroup(against: ids) }
             .refreshesOnForeground(
                 onForeground: { if !isCoveredBySheet { Task { await viewModel.start() } } },
                 onBackground: { viewModel.deactivate() }

@@ -2589,3 +2589,15 @@
 "trip.transfer.comfortable_fmt" = "환승 %d분";
 "trip.transfer.tight_fmt" = "촉박한 환승 %d분";
 "trip.transfer.missed" = "연결편을 놓쳤습니다";
+
+/* VoiceOver combined headway summary on a corridor departure card. %d is the average number of minutes between departures. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback. */
+"stop_page.corridor.a11y_headway_fmt" = "약 %d분 간격";
+
+/* VoiceOver clause listing the transit routes combined in a corridor departure card. %@ is a localized list of route names. */
+"stop_page.corridor.a11y_routes_fmt" = "통합 노선 %@";
+
+/* Combined headway summary shown on a corridor departure card. %d is the average number of minutes between departures. */
+"stop_page.corridor.headway_fmt" = "약 %d분 간격";
+
+/* Stop page mode toggle: grouped by shared headsign corridor */
+"stop_page.mode.corridor" = "공통 구간";

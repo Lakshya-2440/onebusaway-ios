@@ -26,17 +26,53 @@ enum StopPageAccessibilityCopy {
 
     /// The departures after a route card's next one, as its chips show them:
     /// "Arrives in 12 min, live tracking, 3 min late." for each. `nil` when there
-    /// are none.
+    /// are none. When `includeRouteNames` is `true` (multi-route corridor cards),
+    /// each spoken chip is prefixed with its route short name.
     static func followingDepartures(
         _ departures: [ArrivalDeparture],
         formatters: Formatters,
+        includeRouteNames: Bool = false,
         status: (ArrivalDeparture) -> DepartureStatus
     ) -> String? {
         guard !departures.isEmpty else { return nil }
         return departures.map { departure in
-            formatters.explanation(from: departure) + ", " + status(departure).accessibilityStatusDescription + "."
+            let body = formatters.explanation(from: departure) + ", " + status(departure).accessibilityStatusDescription + "."
+            return includeRouteNames ? "\(departure.routeDisplayName), \(body)" : body
         }
         .joined(separator: " ")
+    }
+
+    /// Compact visual headway summary for a corridor card, e.g. "Every ~4 min".
+    static func corridorHeadwaySummary(minutes: Int) -> String {
+        let fmt = OBALoc(
+            "stop_page.corridor.headway_fmt",
+            value: "Every ~%d min",
+            comment: "Combined headway summary shown on a corridor departure card. %d is the average number of minutes between departures."
+        )
+        return String(format: fmt, minutes)
+    }
+
+    /// Spoken VoiceOver headway summary for a corridor card, resolved through
+    /// `Localizable.stringsdict` so plural forms agree in every locale.
+    static func corridorHeadwayAccessibility(minutes: Int, locale: Locale = .current) -> String {
+        let fmt = OBALoc(
+            "stop_page.corridor.a11y_headway_fmt",
+            value: "Every ~%d minutes",
+            comment: "VoiceOver combined headway summary on a corridor departure card. %d is the average number of minutes between departures. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback."
+        )
+        return CountPlural.format(fmt, count: minutes, locale: locale)
+    }
+
+    /// Spoken VoiceOver list of routes combined in a multi-route corridor card.
+    static func corridorRoutesAccessibility(_ routeNames: [String]) -> String? {
+        guard routeNames.count > 1 else { return nil }
+        let joined = ListFormatter.localizedString(byJoining: routeNames)
+        let fmt = OBALoc(
+            "stop_page.corridor.a11y_routes_fmt",
+            value: "Combined routes %@",
+            comment: "VoiceOver clause listing the transit routes combined in a corridor departure card. %@ is a localized list of route names."
+        )
+        return String(format: fmt, joined)
     }
 
     static func upcomingIdentity(

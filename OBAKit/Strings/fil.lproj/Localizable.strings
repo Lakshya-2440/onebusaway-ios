@@ -2589,3 +2589,15 @@
 "trip.transfer.comfortable_fmt" = "%d min na paglipat";
 "trip.transfer.tight_fmt" = "Masikip na %d min na paglipat";
 "trip.transfer.missed" = "Hindi naabutan ang koneksyon";
+
+/* VoiceOver combined headway summary on a corridor departure card. %d is the average number of minutes between departures. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback. */
+"stop_page.corridor.a11y_headway_fmt" = "Tuwing ~%d minuto";
+
+/* VoiceOver clause listing the transit routes combined in a corridor departure card. %@ is a localized list of route names. */
+"stop_page.corridor.a11y_routes_fmt" = "Pinagsamang mga ruta %@";
+
+/* Combined headway summary shown on a corridor departure card. %d is the average number of minutes between departures. */
+"stop_page.corridor.headway_fmt" = "Tuwing ~%d min";
+
+/* Stop page mode toggle: grouped by shared headsign corridor */
+"stop_page.mode.corridor" = "Koridor";

@@ -32,9 +32,13 @@ struct StopPageContent {
     let departures: [ArrivalDeparture]
     let departureIDs: Set<String>
 
+    let sortType: StopSort
     let isGrouped: Bool
     let routeGroups: [StopPageListBuilder.RouteGroup<ArrivalDeparture>]
     let routeGroupIDs: Set<String>
+    let corridorGroups: [StopPageListBuilder.CorridorGroup<ArrivalDeparture>]
+    let corridorGroupIDs: Set<String>
+    let activeGroupIDs: Set<String>
     let listIsEmpty: Bool
 
     let hasLoadedArrivals: Bool
@@ -108,17 +112,29 @@ struct StopPageContent {
         self.departures = departures
         self.departureIDs = Set(departures.map(\.id))
 
-        let isGrouped = preferences.sortType == .route
-        let routeGroups = isGrouped ? StopPageListBuilder.routeGroups(departures) : []
+        self.sortType = preferences.sortType
+        let isGrouped = preferences.sortType != .time
+        let routeGroups = preferences.sortType == .route ? StopPageListBuilder.routeGroups(departures) : []
+        let corridorGroups = preferences.sortType == .corridor ? StopPageListBuilder.corridorGroups(departures) : []
         self.isGrouped = isGrouped
         self.routeGroups = routeGroups
         self.routeGroupIDs = Set(routeGroups.map(\.id))
+        self.corridorGroups = corridorGroups
+        self.corridorGroupIDs = Set(corridorGroups.map(\.id))
+        self.activeGroupIDs = preferences.sortType == .corridor ? self.corridorGroupIDs : self.routeGroupIDs
 
-        // Grouped mode drops past departures, so it can have nothing to render
+        // Grouped modes drop past departures, so they can have nothing to render
         // while `departures` is non-empty (the last bus of the evening has
         // left). Deciding emptiness from the groups themselves keeps that case
         // on the empty state instead of a void.
-        self.listIsEmpty = isGrouped ? routeGroups.isEmpty : departures.isEmpty
+        switch preferences.sortType {
+        case .time:
+            self.listIsEmpty = departures.isEmpty
+        case .route:
+            self.listIsEmpty = routeGroups.isEmpty
+        case .corridor:
+            self.listIsEmpty = corridorGroups.isEmpty
+        }
 
         self.hasLoadedArrivals = hasLoadedArrivals
         self.stopIsMissing = stopIsMissing

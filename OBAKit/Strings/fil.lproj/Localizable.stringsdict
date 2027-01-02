@@ -274,6 +274,22 @@
 			<string>Ipinapakita ang %d nakaraang pag-alis</string>
 		</dict>
 	</dict>
+	<key>stop_page.corridor.a11y_headway_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Tuwing ~%d minuto</string>
+			<key>other</key>
+			<string>Tuwing ~%d na minuto</string>
+		</dict>
+	</dict>
 	<key>stop_page.empty.no_departures_fmt</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

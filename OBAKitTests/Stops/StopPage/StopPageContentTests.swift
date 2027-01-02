@@ -136,12 +136,45 @@ final class StopPageContentTests: OBATestCase {
 
         #expect(content.isGrouped)
         #expect(content.routeGroups.count == 2)
+        #expect(content.corridorGroups.isEmpty)
+        #expect(content.activeGroupIDs == content.routeGroupIDs)
+    }
+
+    @Test func `Corridor mode builds corridor groups and populates activeGroupIDs`() throws {
+        let now = Date()
+        let first = ArrivalDeparture(
+            routeID: "route_1",
+            scheduledArrival: now.addingTimeInterval(4 * 60),
+            scheduledDeparture: now.addingTimeInterval(4 * 60),
+            serviceDate: now,
+            stopID: "stop_1",
+            tripHeadsign: "Downtown",
+            tripID: "trip_1"
+        )
+        let second = ArrivalDeparture(
+            routeID: "route_2",
+            scheduledArrival: now.addingTimeInterval(8 * 60),
+            scheduledDeparture: now.addingTimeInterval(8 * 60),
+            serviceDate: now,
+            stopID: "stop_1",
+            tripHeadsign: "Downtown",
+            tripID: "trip_2"
+        )
+        let prefs = StopPreferences(sortType: .corridor, hiddenRoutes: [])
+        let content = makeContent(allDepartures: [first, second], preferences: prefs)
+
+        #expect(content.isGrouped)
+        #expect(content.routeGroups.isEmpty)
+        #expect(content.corridorGroups.count == 1)
+        #expect(content.corridorGroups[0].headwayMinutes == 4)
+        #expect(content.activeGroupIDs == content.corridorGroupIDs)
     }
 
     @Test func `Chronological mode builds no groups`() throws {
         let content = makeContent(allDepartures: try departures())
         #expect(!content.isGrouped)
         #expect(content.routeGroups.isEmpty)
+        #expect(content.corridorGroups.isEmpty)
     }
 
     // MARK: - Emptiness

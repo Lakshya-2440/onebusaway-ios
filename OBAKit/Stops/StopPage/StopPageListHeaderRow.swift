@@ -45,6 +45,7 @@ struct StopPageModeToggle: View {
         layout {
             segment(.time, title: Self.title(for: .time))
             segment(.route, title: Self.title(for: .route))
+            segment(.corridor, title: Self.title(for: .corridor))
         }
         // Sideways only: the rim's top and bottom are inside each segment, so
         // they count toward its touch target. See `segment(_:title:)`.
@@ -53,11 +54,12 @@ struct StopPageModeToggle: View {
         .frame(maxWidth: isAccessibilitySize ? .infinity : nil)
     }
 
-    /// "Time" or "Route". Shared with the map sheet's `StopSheetSortControl`.
+    /// "Time", "Route", or "Corridor". Shared with the map sheet's `StopSheetSortControl`.
     static func title(for mode: StopSort) -> String {
         switch mode {
         case .time: OBALoc("stop_page.mode.time", value: "Time", comment: "Stop page mode toggle: flat time-sorted list")
         case .route: OBALoc("stop_page.mode.route", value: "Route", comment: "Stop page mode toggle: grouped by route")
+        case .corridor: OBALoc("stop_page.mode.corridor", value: "Corridor", comment: "Stop page mode toggle: grouped by shared headsign corridor")
         }
     }
 
@@ -85,10 +87,10 @@ struct StopPageModeToggle: View {
                 // fixing the size would buy nothing and would stop an over-long
                 // localization from wrapping.
                 .fixedSize(horizontal: !isAccessibilitySize, vertical: false)
-                // A floor rather than a fixed width, so the two segments come out
+                // A floor rather than a fixed width, so the three segments come out
                 // near-equal (the HIG's "keep segment size consistent") without
-                // clipping a longer localization of either noun.
-                .frame(minWidth: isAccessibilitySize ? nil : 76, maxWidth: isAccessibilitySize ? .infinity : nil, minHeight: Self.pillHeight)
+                // clipping a longer localization of any noun.
+                .frame(minWidth: isAccessibilitySize ? nil : 64, maxWidth: isAccessibilitySize ? .infinity : nil, minHeight: Self.pillHeight)
                 .padding(.horizontal, isAccessibilitySize ? 0 : 6)
                 .background {
                     if mode == value {

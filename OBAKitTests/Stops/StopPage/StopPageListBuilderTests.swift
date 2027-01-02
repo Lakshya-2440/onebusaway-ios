@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import OBAKitCore
 @testable import OBAKit
@@ -7,13 +8,42 @@ private struct StubDeparture: DepartureListEntry {
     let routeID: RouteID
     var tripHeadsign: String?
     let arrivalDepartureMinutes: Int
+    var arrivalDepartureSecondsOffset: TimeInterval?
+    var isPredicted: Bool = false
+    var tripIdentifier: String?
+    var vehicleIdentifier: String?
+    var frequencyHeadwaySeconds: TimeInterval?
+    var arrivalDepartureDate: Date {
+        let seconds = arrivalDepartureSecondsOffset ?? TimeInterval(arrivalDepartureMinutes) * 60.0
+        return Date(timeIntervalSinceReferenceDate: seconds)
+    }
     var temporalState: TemporalState {
         arrivalDepartureMinutes < 0 ? .past : (arrivalDepartureMinutes == 0 ? .present : .future)
     }
 }
 
-private func dep(_ id: String, route: String, headsign: String? = nil, mins: Int) -> StubDeparture {
-    StubDeparture(id: id, routeID: route, tripHeadsign: headsign, arrivalDepartureMinutes: mins)
+private func dep(
+    _ id: String,
+    route: String,
+    headsign: String? = nil,
+    mins: Int,
+    secondsOffset: TimeInterval? = nil,
+    predicted: Bool = false,
+    tripID: String? = nil,
+    vehicleID: String? = nil,
+    frequencyHeadway: TimeInterval? = nil
+) -> StubDeparture {
+    StubDeparture(
+        id: id,
+        routeID: route,
+        tripHeadsign: headsign,
+        arrivalDepartureMinutes: mins,
+        arrivalDepartureSecondsOffset: secondsOffset,
+        isPredicted: predicted,
+        tripIdentifier: tripID,
+        vehicleIdentifier: vehicleID,
+        frequencyHeadwaySeconds: frequencyHeadway
+    )
 }
 
 @MainActor
@@ -111,5 +141,95 @@ final class StopPageListBuilderTests {
         ]
         let groups = StopPageListBuilder.routeGroups(deps)
         #expect(groups.map(\.routeID) == ["10", "11"])
+    }
+
+    // MARK: - Combined corridor groups
+
+    @Test func `Corridor groups combine different routes sharing normalized headsign`() {
+        let deps = [
+            dep("r10_1", route: "10", headsign: "Downtown Seattle", mins: 2),
+            dep("r11_1", route: "11", headsign: " downtown  seattle ", mins: 6),
+            dep("r49_1", route: "49", headsign: "University District", mins: 4),
+            dep("r12_1", route: "12", headsign: "DOWNTOWN SEATTLE", mins: 10)
+        ]
+        let groups = StopPageListBuilder.corridorGroups(deps)
+
+        #expect(groups.count == 2)
+        #expect(groups[0].headsign == "Downtown Seattle")
+        #expect(groups[0].routeIDs == ["10", "11", "12"])
+        #expect(groups[0].departures.map(\.id) == ["r10_1", "r11_1", "r12_1"])
+        #expect(groups[0].isMultiRoute)
+        #expect(groups[0].headwayMinutes == 4)
+
+        #expect(groups[1].headsign == "University District")
+        #expect(groups[1].routeIDs == ["49"])
+        #expect(!groups[1].isMultiRoute)
+        #expect(groups[1].headwayMinutes == nil)
+    }
+
+    @Test func `Corridor grouping keeps blank headsigns separate by route`() {
+        let deps = [
+            dep("a", route: "10", headsign: nil, mins: 3),
+            dep("b", route: "11", headsign: "   ", mins: 5)
+        ]
+        let groups = StopPageListBuilder.corridorGroups(deps)
+        #expect(groups.count == 2)
+        #expect(groups[0].routeIDs == ["10"])
+        #expect(groups[1].routeIDs == ["11"])
+        #expect(groups[0].id != groups[1].id)
+    }
+
+    @Test func `Corridor combined headway deduplicates co-scheduled departures`() {
+        // Two routes depart together at t+4m (bunched) and again at t+12m.
+        // Without co-scheduled deduplication, 4 entries over 8 min would report ~3 min;
+        // deduplicated to 2 slots (4m, 12m), the true combined headway is 8 min.
+        let deps = [
+            dep("r1_a", route: "10", headsign: "Downtown", mins: 4, secondsOffset: 240, predicted: false),
+            dep("r2_a", route: "11", headsign: "Downtown", mins: 4, secondsOffset: 255, predicted: true),
+            dep("r1_b", route: "10", headsign: "Downtown", mins: 12, secondsOffset: 720, predicted: true),
+            dep("r2_b", route: "11", headsign: "Downtown", mins: 12, secondsOffset: 740, predicted: false)
+        ]
+        let groups = StopPageListBuilder.corridorGroups(deps)
+        #expect(groups.count == 1)
+        #expect(groups[0].headwayMinutes == 8)
+        // Expanded list still retains both distinct routes so riders can tap either trip.
+        #expect(groups[0].departures.count == 4)
+
+        let slots = StopPageListBuilder.deduplicatedHeadwaySlots(from: deps)
+        #expect(slots.map(\.id) == ["r2_a", "r1_b"])
+    }
+
+    @Test func `Corridor grouping deduplicates same physical vehicle across routes preferring real-time`() {
+        let deps = [
+            dep("sched", route: "70", headsign: "Downtown", mins: 5, secondsOffset: 300, predicted: false, vehicleID: "coach_401"),
+            dep("live", route: "49", headsign: "Downtown", mins: 5, secondsOffset: 330, predicted: true, vehicleID: "coach_401"),
+            dep("next", route: "70", headsign: "Downtown", mins: 15, secondsOffset: 900, predicted: true, vehicleID: "coach_402")
+        ]
+        let groups = StopPageListBuilder.corridorGroups(deps)
+        #expect(groups.count == 1)
+        #expect(groups[0].departures.map(\.id) == ["live", "next"])
+        #expect(groups[0].headwayMinutes == 10)
+        #expect(groups[0].hasRealTime)
+        #expect(!groups[0].hasScheduled)
+    }
+
+    @Test func `Corridor grouping tracks mixed real-time and scheduled state and frequency fallback`() {
+        let mixed = [
+            dep("live", route: "40", headsign: "Northgate", mins: 3, secondsOffset: 180, predicted: true),
+            dep("sched", route: "44", headsign: "Northgate", mins: 7, secondsOffset: 420, predicted: false),
+            dep("live2", route: "40", headsign: "Northgate", mins: 11, secondsOffset: 660, predicted: true)
+        ]
+        let mixedGroups = StopPageListBuilder.corridorGroups(mixed)
+        #expect(mixedGroups.count == 1)
+        #expect(mixedGroups[0].hasRealTime)
+        #expect(mixedGroups[0].hasScheduled)
+        #expect(mixedGroups[0].headwayMinutes == 4)
+
+        // Single discrete entry with GTFS frequency metadata across two routes (every 10 min + every 10 min = 5 min).
+        let freqOnly = [
+            dep("f1", route: "E", headsign: "Downtown", mins: 2, frequencyHeadway: 600),
+            dep("f2", route: "D", headsign: "Downtown", mins: 2, secondsOffset: 130, frequencyHeadway: 600)
+        ]
+        #expect(StopPageListBuilder.combinedHeadwayMinutes(for: freqOnly) == 5)
     }
 }

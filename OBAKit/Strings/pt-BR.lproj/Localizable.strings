@@ -2589,3 +2589,15 @@
 "trip.transfer.comfortable_fmt" = "Baldeação de %d min";
 "trip.transfer.tight_fmt" = "Baldeação apertada de %d min";
 "trip.transfer.missed" = "Conexão perdida";
+
+/* VoiceOver combined headway summary on a corridor departure card. %d is the average number of minutes between departures. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback. */
+"stop_page.corridor.a11y_headway_fmt" = "A cada ~%d minutos";
+
+/* VoiceOver clause listing the transit routes combined in a corridor departure card. %@ is a localized list of route names. */
+"stop_page.corridor.a11y_routes_fmt" = "Linhas combinadas %@";
+
+/* Combined headway summary shown on a corridor departure card. %d is the average number of minutes between departures. */
+"stop_page.corridor.headway_fmt" = "A cada ~%d min";
+
+/* Stop page mode toggle: grouped by shared headsign corridor */
+"stop_page.mode.corridor" = "Corredor";

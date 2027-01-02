@@ -274,6 +274,22 @@
 			<string>Mostrate %d partenze passate</string>
 		</dict>
 	</dict>
+	<key>stop_page.corridor.a11y_headway_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Ogni ~%d minuto</string>
+			<key>other</key>
+			<string>Ogni ~%d minuti</string>
+		</dict>
+	</dict>
 	<key>stop_page.empty.no_departures_fmt</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

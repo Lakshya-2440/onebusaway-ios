@@ -11,7 +11,8 @@ import SwiftUI
 import OBAKitCore
 
 /// How the map's stop sheet sorts its departures, as a menu at the end of the
-/// header's chip row: Time or Route, and the past departures when there are any.
+/// header's chip row: Time, Route, or Corridor, and the past departures when
+/// there are any.
 ///
 /// The pushed stop page gives these a row of their own (`StopPageListHeaderRow`).
 /// On the sheet that row cost about one departure's height.
@@ -29,7 +30,7 @@ struct StopSheetSortControl: View {
     var body: some View {
         Menu {
             Picker(Strings.sort, selection: Binding(get: { mode }, set: { if $0 != mode { onChangeMode($0) } })) {
-                ForEach([StopSort.time, .route], id: \.self) { sort in
+                ForEach([StopSort.time, .route, .corridor], id: \.self) { sort in
                     Text(StopPageModeToggle.title(for: sort)).tag(sort)
                 }
             }

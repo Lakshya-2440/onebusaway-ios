@@ -342,6 +342,26 @@
 			<string>Wyświetlono %d minionego odjazdu</string>
 		</dict>
 	</dict>
+	<key>stop_page.corridor.a11y_headway_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>Co ~%d minuty</string>
+			<key>many</key>
+			<string>Co ~%d minut</string>
+			<key>one</key>
+			<string>Co ~%d minutę</string>
+			<key>other</key>
+			<string>Co ~%d minuty</string>
+		</dict>
+	</dict>
 	<key>stop_page.empty.no_departures_fmt</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

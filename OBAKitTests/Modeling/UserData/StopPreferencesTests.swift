@@ -73,6 +73,20 @@ final class StopPreferencesTests: OBATestCase {
     @Test func `StopSort enum string representation`() {
         #expect(StopSort.time.rawValue == "time")
         #expect(StopSort.route.rawValue == "route")
+        #expect(StopSort.corridor.rawValue == "corridor")
+    }
+
+    @Test func `UserDefaultsStore persists corridor sort preference per stop and region`() throws {
+        let store = UserDefaultsStore(userDefaults: userDefaults)
+        let region = Fixtures.pugetSoundRegion
+        let stop = try #require(Fixtures.loadSomeStops().first)
+
+        let prefs = StopPreferences(sortType: .corridor, hiddenRoutes: ["1_44"])
+        store.set(stopPreferences: prefs, stop: stop, region: region)
+
+        let loaded = store.preferences(stopID: stop.id, region: region)
+        #expect(loaded.sortType == .corridor)
+        #expect(loaded.hiddenRoutes == ["1_44"])
     }
 
     @Test func `ArrivalDepartureFilter enum cases and raw values`() {

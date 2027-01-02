@@ -81,4 +81,14 @@ struct StopPageAccessibilityCopyTests {
         }
         #expect(StopPageAccessibilityCopy.followingDepartures([], formatters: formatters) { DepartureStatus(arrivalDeparture: $0) } == nil)
     }
+
+    @Test func `Corridor headway summary and VoiceOver copy format cleanly`() throws {
+        #expect(StopPageAccessibilityCopy.corridorHeadwaySummary(minutes: 4) == "Every ~4 min")
+        #expect(StopPageAccessibilityCopy.corridorHeadwayAccessibility(minutes: 1, locale: Locale(identifier: "en_US")) == "Every ~1 minute")
+        #expect(StopPageAccessibilityCopy.corridorHeadwayAccessibility(minutes: 4, locale: Locale(identifier: "en_US")) == "Every ~4 minutes")
+        #expect(StopPageAccessibilityCopy.corridorRoutesAccessibility(["10"]) == nil)
+        let routesLabel = try #require(StopPageAccessibilityCopy.corridorRoutesAccessibility(["10", "11"]))
+        #expect(routesLabel.contains("10"))
+        #expect(routesLabel.contains("11"))
+    }
 }

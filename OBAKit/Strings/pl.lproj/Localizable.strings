@@ -2589,3 +2589,15 @@
 "trip.transfer.comfortable_fmt" = "Przesiadka za %d min";
 "trip.transfer.tight_fmt" = "Krótka przesiadka: %d min";
 "trip.transfer.missed" = "Utracona przesiadka";
+
+/* VoiceOver combined headway summary on a corridor departure card. %d is the average number of minutes between departures. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback. */
+"stop_page.corridor.a11y_headway_fmt" = "Co ~%d minut";
+
+/* VoiceOver clause listing the transit routes combined in a corridor departure card. %@ is a localized list of route names. */
+"stop_page.corridor.a11y_routes_fmt" = "Połączone linie %@";
+
+/* Combined headway summary shown on a corridor departure card. %d is the average number of minutes between departures. */
+"stop_page.corridor.headway_fmt" = "Co ~%d min";
+
+/* Stop page mode toggle: grouped by shared headsign corridor */
+"stop_page.mode.corridor" = "Korytarz";

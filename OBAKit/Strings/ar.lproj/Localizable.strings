@@ -2589,3 +2589,15 @@
 "trip.transfer.comfortable_fmt" = "%d دقيقة للتحويل";
 "trip.transfer.tight_fmt" = "تحويل ضيق خلال %d دقيقة";
 "trip.transfer.missed" = "فاتتك الرحلة المتصلة";
+
+/* VoiceOver combined headway summary on a corridor departure card. %d is the average number of minutes between departures. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback. */
+"stop_page.corridor.a11y_headway_fmt" = "كل ~%d دقيقة";
+
+/* VoiceOver clause listing the transit routes combined in a corridor departure card. %@ is a localized list of route names. */
+"stop_page.corridor.a11y_routes_fmt" = "الخطوط المشتركة %@";
+
+/* Combined headway summary shown on a corridor departure card. %d is the average number of minutes between departures. */
+"stop_page.corridor.headway_fmt" = "كل ~%d د";
+
+/* Stop page mode toggle: grouped by shared headsign corridor */
+"stop_page.mode.corridor" = "الممر";
