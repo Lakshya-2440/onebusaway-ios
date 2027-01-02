@@ -43,6 +43,7 @@ struct TripPageSheetView: View {
 
     var body: some View {
         TripPageSheetContent(
+            destinationStopID: destinationStopID,
             makeViewModel: makeViewModel,
             presenter: makePresenter(),
             userDefaults: userDefaults,
@@ -99,6 +100,7 @@ struct TripPageSheetView: View {
 /// `TripMapFocusDriver` across parent sheet-stack re-evaluations.
 private struct TripPageSheetContent: View {
     @Environment(\.isCoveredBySheet) private var isCoveredBySheet
+    @Environment(\.sheetUserActivitySink) private var sheetUserActivitySink
 
     /// The page's two `@Observable` models, which live and go together.
     private struct Models {
@@ -113,6 +115,7 @@ private struct TripPageSheetContent: View {
     @StateObject private var presenter: TripPageActionPresenter
     @State private var userActivity: NSUserActivity?
 
+    private let destinationStopID: StopID?
     private let makeViewModel: () -> TripViewModel
     private let userDefaults: UserDefaults
     private let onMapFocusChanged: (TripMapFocus?) -> Void
@@ -121,6 +124,7 @@ private struct TripPageSheetContent: View {
     private let onClose: () -> Void
 
     init(
+        destinationStopID: StopID?,
         makeViewModel: @escaping () -> TripViewModel,
         presenter: @autoclosure @escaping () -> TripPageActionPresenter,
         userDefaults: UserDefaults,
@@ -129,6 +133,7 @@ private struct TripPageSheetContent: View {
         onSelectTrip: @escaping (TripConvertible) -> Void,
         onClose: @escaping () -> Void
     ) {
+        self.destinationStopID = destinationStopID
         self.makeViewModel = makeViewModel
         _presenter = StateObject(wrappedValue: presenter())
         self.userDefaults = userDefaults
@@ -211,10 +216,12 @@ private struct TripPageSheetContent: View {
             if isCovered {
                 viewModel.deactivate()
                 focusDriver.pause()
+                invalidateUserActivity()
             } else {
                 presenter.refreshAlarmState(for: viewModel.tripConvertible.arrivalDeparture)
                 viewModel.start()
                 focusDriver.resume()
+                publishUserActivity(for: viewModel.tripConvertible)
             }
         }
         // Each load brings a new `TripConvertible`, an `NSObject` compared by
@@ -231,13 +238,16 @@ private struct TripPageSheetContent: View {
     }
 
     private func publishUserActivity(for convertible: TripConvertible) {
-        let next = presenter.makeUserActivity(for: convertible)
+        guard !isCoveredBySheet else { return }
+        let next = presenter.makeUserActivity(for: convertible, destinationStopID: destinationStopID)
         userActivity?.invalidate()
         next?.becomeCurrent()
         userActivity = next
+        sheetUserActivitySink.publish(next)
     }
 
     private func invalidateUserActivity() {
+        sheetUserActivitySink.publish(nil)
         userActivity?.invalidate()
         userActivity = nil
     }

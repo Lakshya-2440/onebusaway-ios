@@ -47,6 +47,7 @@ targets:
         NSUserActivityTypes:
           - pl.kiedybus.iphone.user_activity.stop
           - pl.kiedybus.iphone.user_activity.trip
+          - pl.kiedybus.iphone.user_activity.route
         BGTaskSchedulerPermittedIdentifiers:
           - pl.kiedybus.iphone.background.stopSync
           - pl.kiedybus.iphone.background.maintenance

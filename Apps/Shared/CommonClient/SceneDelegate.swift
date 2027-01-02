@@ -110,7 +110,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
-        _ = obaApplication?.application(UIApplication.shared, continue: userActivity) { _ in }
+        Self.continueUserActivity(userActivity, app: obaApplication)
     }
 
     func stateRestorationActivity(for scene: UIScene) -> NSUserActivity? {
@@ -147,7 +147,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
 
         for activity in userActivities {
-            _ = app.application(UIApplication.shared, continue: activity) { _ in }
+            continueUserActivity(activity, app: app)
         }
 
         // An item this version doesn't publish opens nothing, so restoration still runs.
@@ -157,8 +157,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let shouldSkipRestoration = skipsStateRestoration ?? Self.skipsStateRestoration
         if urls.isEmpty, userActivities.isEmpty, !openedQuickAction, !shouldSkipRestoration,
            let activity = stateRestorationActivity {
-            _ = app.application(UIApplication.shared, continue: activity) { _ in }
+            continueUserActivity(activity, app: app)
         }
+    }
+
+    /// Continues a Handoff, Spotlight, or Universal Link `NSUserActivity`.
+    ///
+    /// Static and internal for tests, since `UIWindowScene` cannot be initialized directly.
+    @discardableResult
+    static func continueUserActivity(_ userActivity: NSUserActivity, app: Application?) -> Bool {
+        app?.application(UIApplication.shared, continue: userActivity) { _ in } ?? false
     }
 
     /// Opens the stop `shortcutItem` names. False when there's no application
@@ -214,6 +222,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                     return activity
                 }
             }
+        }
+
+        if let mapPanel = viewController as? MapPanelRootController,
+           let activity = mapPanel.currentHandoffUserActivity() {
+            return activity
         }
 
         return viewController.userActivity

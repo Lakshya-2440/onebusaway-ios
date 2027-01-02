@@ -483,9 +483,13 @@ final class TripPageActionPresenter: NSObject,
     // MARK: - NSUserActivity
 
     /// Builds a Handoff-only `NSUserActivity` for `convertible` when a region is active.
-    func makeUserActivity(for convertible: TripConvertible) -> NSUserActivity? {
+    func makeUserActivity(for convertible: TripConvertible, destinationStopID: StopID? = nil) -> NSUserActivity? {
         guard let region = application.regionsService.currentRegion else { return nil }
-        return application.userActivityBuilder?.userActivity(for: convertible, region: region)
+        return application.userActivityBuilder?.userActivity(
+            for: convertible,
+            region: region,
+            destinationStopID: destinationStopID
+        )
     }
 
     // MARK: - Presenting Host

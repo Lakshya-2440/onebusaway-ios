@@ -48,6 +48,7 @@ targets:
         NSUserActivityTypes:
           - org.onebusaway.iphone.user_activity.stop
           - org.onebusaway.iphone.user_activity.trip
+          - org.onebusaway.iphone.user_activity.route
         BGTaskSchedulerPermittedIdentifiers:
           - org.onebusaway.iphone.background.stopSync
           - org.onebusaway.iphone.background.maintenance

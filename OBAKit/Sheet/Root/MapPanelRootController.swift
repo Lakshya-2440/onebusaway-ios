@@ -35,6 +35,9 @@ public final class MapPanelRootController: UIViewController {
     /// For `showRouteOnMap(_:)` and `showSearch(_:)`. Weak because the root
     /// view owns the factory.
     private(set) weak var factory: AppSheetViewFactory?
+    /// Stashed `userInfo` for the active Handoff `NSUserActivity`, restored in
+    /// `updateUserActivityState(_:)` because UIKit clears `userInfo` before saving.
+    private var activityUserInfo: [AnyHashable: Any]?
 
     public init(application: Application) {
         self.application = application
@@ -60,8 +63,7 @@ public final class MapPanelRootController: UIViewController {
         // very instances the map renders from — `MapSheetModel` reads and
         // writes the map type through `MapViewModel`, so a second copy would
         // let the Map settings sheet and the map disagree.
-        let initialMapType = MapBaseType(application.mapRegionManager.userSelectedMapType)
-        let mapViewModel = MapViewModel(application: application, initialMapType: initialMapType)
+        let mapViewModel = MapViewModel(application: application, initialMapType: MapBaseType(application.mapRegionManager.userSelectedMapType))
         let layersModel = MapPanelLayersModel(application: application)
         let probeController = OnDemandProbeController.make(application: application)
         let factory = AppSheetViewFactory(
@@ -80,7 +82,9 @@ public final class MapPanelRootController: UIViewController {
             onDemandProbeController: probeController,
             tripSuggestions: Self.makeTripSuggestionController(application: application)
         )
-        let rootView = MapPanelRootView(
+        let scenePhase = HostedScenePhase(initialPhase: HostedScenePhase.phase(for: UIApplication.shared.applicationState))
+        self.scenePhase = scenePhase
+        self.host = Self.makeHostController(
             application: application,
             mapViewModel: mapViewModel,
             layersModel: layersModel,
@@ -91,19 +95,54 @@ public final class MapPanelRootController: UIViewController {
             tripPlannerMapDisplayModel: tripPlannerMapDisplayModel,
             tripFocusMapDisplayModel: tripFocusMapDisplayModel,
             stopFocusMapDisplayModel: stopFocusMapDisplayModel,
-            probeController: probeController
+            probeController: probeController,
+            scenePhase: scenePhase
         )
-        let scenePhase = HostedScenePhase(initialPhase: HostedScenePhase.phase(for: UIApplication.shared.applicationState))
-        self.scenePhase = scenePhase
-        self.host = UIHostingController(rootView: rootView.modifier(HostedScenePhaseModifier(tracker: scenePhase)))
         self.bridge = bridge
         self.stopsObserver = stopsObserver
         self.probeController = probeController
         self.layersModel = layersModel
         self.factory = factory
         super.init(nibName: nil, bundle: nil)
-        self.bridge.host = self
-        self.application.viewRouter.register(mapPanelRootController: self)
+        bindCoordinatorAndRouter()
+    }
+
+    private static func makeHostController(
+        application: Application,
+        mapViewModel: MapViewModel,
+        layersModel: MapPanelLayersModel,
+        factory: AppSheetViewFactory,
+        coordinator: SheetCoordinator<AppSheetRoute>,
+        searchDisplayModel: MapSearchDisplayModel,
+        stopsObserver: MapStopsObserver,
+        tripPlannerMapDisplayModel: TripPlannerMapDisplayModel,
+        tripFocusMapDisplayModel: TripFocusMapDisplayModel,
+        stopFocusMapDisplayModel: StopFocusMapDisplayModel,
+        probeController: OnDemandProbeController,
+        scenePhase: HostedScenePhase
+    ) -> UIHostingController<ModifiedContent<MapPanelRootView, HostedScenePhaseModifier>> {
+        let rootView = MapPanelRootView(
+            application: application,
+            mapViewModel: mapViewModel,
+            layersModel: layersModel,
+            factory: factory,
+            coordinator: coordinator,
+            searchDisplayModel: searchDisplayModel,
+            stopsObserver: stopsObserver,
+            tripPlannerMapDisplayModel: tripPlannerMapDisplayModel,
+            tripFocusMapDisplayModel: tripFocusMapDisplayModel,
+            stopFocusMapDisplayModel: stopFocusMapDisplayModel,
+            probeController: probeController
+        )
+        return UIHostingController(rootView: rootView.modifier(HostedScenePhaseModifier(tracker: scenePhase)))
+    }
+
+    private func bindCoordinatorAndRouter() {
+        bridge.host = self
+        coordinator.onActiveUserActivityChanged = { [weak self] activity in
+            self?.syncUserActivity(activity)
+        }
+        application.viewRouter.register(mapPanelRootController: self)
     }
 
     /// The API service is read per search because it changes with the region.
@@ -176,6 +215,53 @@ public final class MapPanelRootController: UIViewController {
             host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
         host.didMove(toParent: self)
+    }
+
+    // MARK: - Handoff / State Restoration
+
+    private func syncUserActivity(_ activity: NSUserActivity?) {
+        activityUserInfo = activity?.userInfo
+        self.userActivity = activity
+        activity?.needsSave = true
+    }
+
+    public override func updateUserActivityState(_ activity: NSUserActivity) {
+        super.updateUserActivityState(activity)
+        if let activityUserInfo {
+            activity.addUserInfoEntries(from: activityUserInfo)
+        }
+    }
+
+    /// Returns the active Handoff / state-restoration `NSUserActivity` for the panel's
+    /// topmost sheet, falling back to synthesizing one from `coordinator.topRoute`
+    /// when SwiftUI sheets have not mounted (e.g. headless scene restoration tests).
+    public func currentHandoffUserActivity() -> NSUserActivity? {
+        if let userActivity {
+            return userActivity
+        }
+        return fallbackUserActivity(for: coordinator.topRoute)
+    }
+
+    private func fallbackUserActivity(for route: AppSheetRoute) -> NSUserActivity? {
+        guard let region = application.regionsService.currentRegion,
+              let builder = application.userActivityBuilder else {
+            return nil
+        }
+
+        switch route {
+        case .stopDetails(let stopID, _):
+            guard let stop = application.stopCacheRepository?.stop(stopID: stopID, regionId: region.regionIdentifier) else {
+                return nil
+            }
+            return builder.userActivity(for: stop, region: region)
+        case .tripDetails(let convertible, let destinationStopID, _):
+            return builder.userActivity(for: convertible, region: region, destinationStopID: destinationStopID)
+        case .routeStops(let stopsForRoute):
+            guard let route = stopsForRoute.route else { return nil }
+            return builder.userActivity(for: route, region: region)
+        default:
+            return nil
+        }
     }
 
     /// Dismisses the floating sheet through SwiftUI state, so a root swap

@@ -258,7 +258,10 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     ///
     /// Internal for tests, which can't let the page appear: that starts the trip's loads.
     func beginUserActivity() {
-        guard let activity = actionPresenter.makeUserActivity(for: viewModel.tripConvertible) else {
+        guard let activity = actionPresenter.makeUserActivity(
+            for: viewModel.tripConvertible,
+            destinationStopID: viewModel.destinationStopID
+        ) else {
             return
         }
 

@@ -96,6 +96,31 @@ final class UserActivityBuilderTests: OBATestCase {
         #expect(unwrappedActivity.persistentIdentifier == expectedIdentifier)
         #expect(unwrappedActivity.targetContentIdentifier == expectedIdentifier)
         #expect(unwrappedActivity.isEligibleForHandoff == true)
+        #expect(unwrappedActivity.isEligibleForSearch == false)
+        #expect(unwrappedActivity.isEligibleForPrediction == false)
         #expect(unwrappedActivity.title == arrivalDeparture.routeAndHeadsign)
+    }
+
+    @Test func `Route user activity sets handoff payload, webpage URL, and entity identifier`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = buildApplication(queue: queue, dataLoader: dataLoader)
+        let builder = try #require(UserActivityBuilder(application: app, validatingActivityTypes: true))
+        let route = try Fixtures.createRoute(id: "1_44")
+        let region = Fixtures.pugetSoundRegion
+
+        let activity = try #require(builder.userActivity(for: route, region: region))
+        let expectedIdentifier = RouteEntityMapping.identifier(regionID: region.regionIdentifier, routeID: route.id)
+        #expect(activity.activityType == builder.routeActivityType)
+        #expect(activity.persistentIdentifier == expectedIdentifier)
+        #expect(activity.targetContentIdentifier == expectedIdentifier)
+        #expect(activity.isEligibleForHandoff == true)
+        #expect(activity.isEligibleForSearch == true)
+        #expect(activity.isEligibleForPrediction == false)
+        #expect(activity.userInfo?[UserActivityBuilder.UserInfoKeys.routeID] as? String == route.id)
+        #expect(activity.userInfo?[UserActivityBuilder.UserInfoKeys.regionID] as? Int == region.regionIdentifier)
+        #expect(activity.webpageURL?.path == "/regions/1/routes/1_44")
+        if #available(iOS 18.2, *) {
+            #expect(activity.appEntityIdentifier == EntityIdentifier(for: RouteEntity.self, identifier: expectedIdentifier))
+        }
     }
 }

@@ -78,7 +78,10 @@ class RouteStopsViewController: UIViewController, AppContext {
         )
     }
 
+    private var activityUserInfo: [AnyHashable: Any]?
+
     private func close() {
+        invalidateUserActivity()
         delegate?.dismissModalController(self)
     }
 
@@ -110,11 +113,46 @@ class RouteStopsViewController: UIViewController, AppContext {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         routeVehicles.isOnScreen = true
+        beginUserActivity()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isMovingFromParent || isBeingDismissed {
+            invalidateUserActivity()
+        }
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         routeVehicles.isOnScreen = false
+    }
+
+    // MARK: - NSUserActivity
+
+    /// Publishes this route's `NSUserActivity` for Handoff and state restoration.
+    func beginUserActivity() {
+        guard let route = stopsForRoute.route,
+              let region = application.regionsService.currentRegion,
+              let activity = application.userActivityBuilder?.userActivity(for: route, region: region) else {
+            return
+        }
+        activityUserInfo = activity.userInfo
+        self.userActivity = activity
+        activity.needsSave = true
+    }
+
+    func invalidateUserActivity() {
+        userActivity?.invalidate()
+        userActivity = nil
+        activityUserInfo = nil
+    }
+
+    override func updateUserActivityState(_ activity: NSUserActivity) {
+        super.updateUserActivityState(activity)
+        if let activityUserInfo {
+            activity.addUserInfoEntries(from: activityUserInfo)
+        }
     }
 
     /// Lets the panel follow the list, so a flick at the half detent expands it, as

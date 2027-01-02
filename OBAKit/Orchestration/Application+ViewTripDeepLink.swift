@@ -32,6 +32,8 @@ extension Application {
     /// trip's region, and its API service exist. Does not fetch this trip against
     /// a different region's API.
     func queueOrOpenTrip(_ deepLink: ArrivalDepartureDeepLink) {
+        tripOpening?.cancel()
+        pendingTripDeepLink = nil
         if let current = currentRegion?.regionIdentifier, current != deepLink.regionID {
             Logger.warn("Trip \(deepLink.tripID) belongs to region \(deepLink.regionID) but region \(current) is selected; dropping it.")
             return
@@ -49,7 +51,9 @@ extension Application {
     /// root UI to push from; `queueOrOpenTrip(_:)` stashes it until both exist.
     @MainActor
     func openTrip(_ deepLink: ArrivalDepartureDeepLink, apiService: RESTAPIService) {
-        Task(priority: .userInitiated) { @MainActor in
+        tripOpening?.cancel()
+        tripOpening = Task(priority: .userInitiated) { @MainActor [weak self] in
+            guard let self else { return }
             let loadingToken = LoadingOverlayPresenter.show()
             defer { LoadingOverlayPresenter.dismiss(token: loadingToken) }
 
@@ -60,6 +64,7 @@ extension Application {
                     popToRootFirst: false
                 )
             } catch {
+                guard !Task.isCancelled else { return }
                 await self.displayError(error)
             }
         }

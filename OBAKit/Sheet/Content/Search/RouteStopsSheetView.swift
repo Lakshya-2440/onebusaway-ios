@@ -93,7 +93,10 @@ struct RouteStopsSheetView: View {
 
     @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isCoveredBySheet) private var isCoveredBySheet
+    @Environment(\.sheetUserActivitySink) private var sheetUserActivitySink
     @State private var schedule: ScheduleSheetItem?
+    @State private var userActivity: NSUserActivity?
 
     /// The direction the map is drawing for this route, which the list shows too.
     var selectedDirectionID: StopsForRoute.Direction.ID? {
@@ -134,9 +137,37 @@ struct RouteStopsSheetView: View {
                 coordinator.push(.transitAlert(alertID: alert.id))
             }
         )
+        .onAppear { publishUserActivity() }
+        .onChange(of: isCoveredBySheet) { _, isCovered in
+            if isCovered {
+                invalidateUserActivity()
+            } else {
+                publishUserActivity()
+            }
+        }
+        .onDisappear(perform: invalidateUserActivity)
         .sheet(item: $schedule) { item in
             ScheduleForRouteView(routeID: item.id, application: application)
         }
+    }
+
+    private func publishUserActivity() {
+        guard !isCoveredBySheet,
+              let route = stopsForRoute.route,
+              let region = application.regionsService.currentRegion,
+              let next = application.userActivityBuilder?.userActivity(for: route, region: region) else {
+            return
+        }
+        userActivity?.invalidate()
+        next.becomeCurrent()
+        userActivity = next
+        sheetUserActivitySink.publish(next)
+    }
+
+    private func invalidateUserActivity() {
+        sheetUserActivitySink.publish(nil)
+        userActivity?.invalidate()
+        userActivity = nil
     }
 }
 

@@ -141,6 +141,10 @@ public class Application: CoreApplication, PushServiceDelegate {
             self?.queueOrOpenStop(destination)
         }
 
+        router?.showRouteDestinationHandler = { [weak self] destination in
+            self?.queueOrOpenRoute(destination)
+        }
+
         router?.showArrivalDepartureDeepLink = { [weak self] deepLink in
             self?.queueOrOpenTrip(deepLink)
         }
@@ -384,6 +388,8 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// its API service had loaded. Drained once all of them exist, like `pendingStopID`.
     /// Internal so tests can assert the trip was stashed rather than dropped.
     var pendingTripDeepLink: ArrivalDepartureDeepLink?
+    /// The trip `openTrip(_:apiService:)` is loading and showing. Internal so tests can await it.
+    var tripOpening: Task<Void, Never>?
     /// The coordinate of an `onebusaway://rentals` link, held until a map can show
     /// it — the map's counterpart of `pendingStopID`. Whichever map surface is
     /// installed takes it with `claimPendingRentalsFocus()`, on appearing or on
@@ -792,6 +798,9 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// Opens `destination` now, or stashes it until the root UI and matching
     /// region exist. Does not fetch this stop against a different region's API.
     func queueOrOpenStop(_ destination: AppLinksRouter.StopDestination) {
+        pendingStopID = nil
+        pendingStopRegionID = nil
+        pendingStopBookmarkID = nil
         if let current = currentRegion?.regionIdentifier, let destRegion = destination.regionID, current != destRegion {
             // Dropped on purpose — fetching this stop against another region's API
             // would return the wrong stop or nothing — but say so. This is the end

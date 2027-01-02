@@ -88,6 +88,7 @@ struct StopDetailsSheetView: View {
 
     @Environment(\.isCoveredBySheet) private var isCoveredBySheet
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.sheetUserActivitySink) private var sheetUserActivitySink
     private let makeViewModel: () -> StopViewModel
     @State private var viewModel: StopViewModel?
     @SheetCoordinatorEnvironment private var coordinator: SheetCoordinator<AppSheetRoute>
@@ -305,6 +306,13 @@ struct StopDetailsSheetView: View {
             .onChange(of: viewModel.isLoading) { _, isLoading in
                 if isLoading { prepareForLoad() }
             }
+            .onChange(of: isCoveredBySheet) { _, isCovered in
+                if isCovered {
+                    invalidateUserActivity()
+                } else if let stop = viewModel.stop {
+                    publishUserActivity(for: stop)
+                }
+            }
             .onChange(of: viewModel.stop, initial: true) { _, stop in
                 if let stop { publishUserActivity(for: stop) }
             }
@@ -412,13 +420,16 @@ struct StopDetailsSheetView: View {
     }
 
     private func publishUserActivity(for stop: Stop) {
-        userActivity?.invalidate()
+        guard !isCoveredBySheet else { return }
         let activity = presenter.makeSheetUserActivity(stop: stop)
+        userActivity?.invalidate()
         activity?.becomeCurrent()
         userActivity = activity
+        sheetUserActivitySink.publish(activity)
     }
 
     private func invalidateUserActivity() {
+        sheetUserActivitySink.publish(nil)
         userActivity?.invalidate()
         userActivity = nil
     }

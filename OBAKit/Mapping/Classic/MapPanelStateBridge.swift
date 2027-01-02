@@ -323,6 +323,7 @@ final class MapPanelStateBridge: NSObject, FloatingPanelControllerDelegate, MapP
     func dismissExistingSemiModalPanel(animated: Bool = false, forceCancelRouteSearch: Bool = false) {
         // A new search may have published its result before replacing this panel.
         if let routeController = semiModalPanel?.contentViewController as? RouteStopsViewController {
+            routeController.invalidateUserActivity()
             let routeStops = routeController.stopsForRoute
             let activeRoute = mapRegionManager.searchResponse?.results.first as? StopsForRoute
 

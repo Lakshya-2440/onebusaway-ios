@@ -21,21 +21,30 @@ public class AppLinksRouter: NSObject {
         self.application = application
     }
 
-    /// The base URL for all operations in this object.
-    private var baseURL: URL? {
-        application.regionsService.currentRegion?.sidecarBaseURL
-    }
-
     /// Creates a link to the OneBusAway stop page for the specified stop and region.
     ///
     /// - Parameters:
     ///   - stop: The stop for which a link will be created.
     ///   - region: The region in which the link will exist.
     public func url(for stop: Stop, region: Region) -> URL? {
-        guard let baseURL else { return nil }
+        guard let baseURL = region.sidecarBaseURL else { return nil }
 
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
         components.path = String(format: "/regions/%d/stops/%@", region.regionIdentifier, stop.id)
+
+        return components.url
+    }
+
+    /// Creates a link to the OneBusAway route page for the specified route and region.
+    ///
+    /// - Parameters:
+    ///   - route: The route for which a link will be created.
+    ///   - region: The region in which the link will exist.
+    public func url(for route: Route, region: Region) -> URL? {
+        guard let baseURL = region.sidecarBaseURL else { return nil }
+
+        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
+        components.path = String(format: "/regions/%d/routes/%@", region.regionIdentifier, route.id)
 
         return components.url
     }
@@ -45,6 +54,8 @@ public class AppLinksRouter: NSObject {
     /// Stop pages are the same path without the `/trips` suffix. Named groups are
     /// `[^/]+` so a trip URL cannot masquerade as a stop whose ID contains `/trips`.
     private static let stopPathPattern = "/regions/(?<region>[^/]+)/stops/(?<stop>[^/]+)$"
+    /// Route pages follow `/regions/{region}/routes/{route}`.
+    private static let routePathPattern = "/regions/(?<region>[^/]+)/routes/(?<route>[^/]+)$"
 
     /// Encodes an `ArrivalDeparture` into an `URL` so that it can be shared as a deep link with others.
     /// - Parameters:
@@ -52,7 +63,7 @@ public class AppLinksRouter: NSObject {
     ///   - region: The region in which the `ArrivalDeparture` exists.
     ///   - destinationStopID: The stop where the passenger intends to exit. See: https://github.com/OneBusAway/onebusaway-ios/issues/449
     public func encode(arrivalDeparture: ArrivalDeparture, region: Region, destinationStopID: StopID? = nil) -> URL? {
-        guard let baseURL else { return nil }
+        guard let baseURL = region.sidecarBaseURL else { return nil }
 
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
         components.path = String(format: deepLinkPathFormat, region.regionIdentifier, arrivalDeparture.stopID)
@@ -145,6 +156,7 @@ public class AppLinksRouter: NSObject {
     static func stopDestination(userInfo: [AnyHashable: Any]?, webpageURL: URL?) -> StopDestination? {
         if let userInfo,
            let stopID = userInfo[UserActivityBuilder.UserInfoKeys.stopID] as? StopID,
+           !stopID.isEmpty,
            let regionID = integerValue(from: userInfo[UserActivityBuilder.UserInfoKeys.regionID]) {
             return StopDestination(stopID: stopID, regionID: regionID)
         }
@@ -171,6 +183,43 @@ public class AppLinksRouter: NSObject {
         return StopDestination(stopID: stopID, regionID: regionID)
     }
 
+    // MARK: - Route user activities
+
+    /// Reads the route out of a Handoff or Spotlight route activity.
+    ///
+    /// Mirrors `stopDestination(userInfo:webpageURL:)`: prefers `userInfo`
+    /// (which works even for custom regions without a sidecar) and falls back
+    /// to `webpageURL` (`/regions/{id}/routes/{routeID}`) when `userInfo` is absent.
+    static func routeDestination(userInfo: [AnyHashable: Any]?, webpageURL: URL?) -> RouteDestination? {
+        if let userInfo,
+           let routeID = userInfo[UserActivityBuilder.UserInfoKeys.routeID] as? RouteID,
+           !routeID.isEmpty,
+           let regionID = integerValue(from: userInfo[UserActivityBuilder.UserInfoKeys.regionID]) {
+            return RouteDestination(regionID: regionID, routeID: routeID)
+        }
+
+        guard let webpageURL else { return nil }
+        return routeDestination(fromWebpageURL: webpageURL)
+    }
+
+    static func routeDestination(fromWebpageURL url: URL) -> RouteDestination? {
+        guard
+            let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+            let matches = components.path.caseInsensitiveMatch(
+                pattern: routePathPattern,
+                namedGroups: ["route", "region"]
+            ),
+            let regionIDStr = matches["region"],
+            let regionID = Int(regionIDStr),
+            let routeID = matches["route"],
+            !routeID.isEmpty
+        else {
+            return nil
+        }
+
+        return RouteDestination(regionID: regionID, routeID: routeID)
+    }
+
     // MARK: - Trip user activities
 
     /// Reads the trip out of a trip activity's `userInfo`, which, unlike its
@@ -182,12 +231,17 @@ public class AppLinksRouter: NSObject {
             let userInfo,
             let regionID = integerValue(from: userInfo[Keys.regionID]),
             let stopID = userInfo[Keys.stopID] as? StopID,
+            !stopID.isEmpty,
             let tripID = userInfo[Keys.tripID] as? TripIdentifier,
-            let serviceDate = userInfo[Keys.serviceDate] as? Date,
+            !tripID.isEmpty,
+            let serviceDate = dateValue(from: userInfo[Keys.serviceDate]),
             let stopSequence = integerValue(from: userInfo[Keys.stopSequence])
         else {
             return nil
         }
+
+        let vehicleID = (userInfo[Keys.vehicleID] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let destinationStopID = (userInfo[Keys.destinationStopID] as? StopID).flatMap { $0.isEmpty ? nil : $0 }
 
         return ArrivalDepartureDeepLink(
             title: title ?? "",
@@ -196,7 +250,8 @@ public class AppLinksRouter: NSObject {
             tripID: tripID,
             serviceDate: serviceDate,
             stopSequence: stopSequence,
-            vehicleID: userInfo[Keys.vehicleID] as? String
+            vehicleID: vehicleID,
+            destinationStopID: destinationStopID
         )
     }
 
@@ -209,12 +264,22 @@ public class AppLinksRouter: NSObject {
         return nil
     }
 
+    private static func dateValue(from value: Any?) -> Date? {
+        if let date = value as? Date { return date }
+        if let number = value as? NSNumber {
+            let scalar = number.doubleValue
+            return URLSchemeRouter.isValidServiceDateTimestamp(scalar) ? Date(timeIntervalSince1970: scalar) : nil
+        }
+        return nil
+    }
+
     // MARK: - UI Routing
 
     /// Opens a stop by ID. The caller is responsible for stashing the ID when
     /// the UI or current region is not ready yet — this router does not fetch
     /// a `Stop` and then drop it on a nil `topViewController`.
     var showStopDestinationHandler: ((StopDestination) -> Void)?
+    var showRouteDestinationHandler: ((RouteDestination) -> Void)?
     public var showArrivalDepartureDeepLink: ((ArrivalDepartureDeepLink) -> Void)?
 
     public func route(userActivity: NSUserActivity) -> Bool {
@@ -236,6 +301,8 @@ public class AppLinksRouter: NSObject {
             return routeStop(userActivity: userActivity)
         case userActivityBuilder.tripActivityType:
             return routeTrip(userActivity: userActivity)
+        case userActivityBuilder.routeActivityType:
+            return routeRoute(userActivity: userActivity)
         default:
             return false
         }
@@ -252,6 +319,11 @@ public class AppLinksRouter: NSObject {
             return true
         }
 
+        if let destination = Self.routeDestination(fromWebpageURL: url) {
+            showRouteDestinationHandler?(destination)
+            return true
+        }
+
         return false
     }
 
@@ -264,6 +336,18 @@ public class AppLinksRouter: NSObject {
         }
 
         showStopDestinationHandler?(destination)
+        return true
+    }
+
+    private func routeRoute(userActivity: NSUserActivity) -> Bool {
+        guard let destination = Self.routeDestination(
+            userInfo: userActivity.userInfo,
+            webpageURL: userActivity.webpageURL
+        ) else {
+            return false
+        }
+
+        showRouteDestinationHandler?(destination)
         return true
     }
 

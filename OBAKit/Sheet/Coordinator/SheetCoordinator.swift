@@ -53,8 +53,67 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
 
     var currentRoute: Route { additionalRoutes.last ?? root }
     var routeStack: [Route] { [root] + additionalRoutes }
+    /// The route currently topmost on screen: the frontmost stacked sheet if any,
+    /// otherwise the top of the base content-swap stack.
+    var topRoute: Route { stackedRoutes.last ?? currentRoute }
     var currentDetents: Set<PresentationDetent> { currentRoute.detentConfiguration.detents }
     var canPop: Bool { !additionalRoutes.isEmpty || !stackedEntries.isEmpty }
+
+    // MARK: - Handoff / User Activity
+
+    /// The `NSUserActivity` currently published by the topmost sheet in this coordinator.
+    private(set) var activeUserActivity: NSUserActivity?
+    private var activeUserActivityRouteID: Route.ID?
+
+    /// Invoked whenever the coordinator's active Handoff `NSUserActivity` changes,
+    /// letting `MapPanelRootController` mirror it onto `UIResponder.userActivity`
+    /// for Handoff and `SceneDelegate.stateRestorationActivity(for:)`.
+    var onActiveUserActivityChanged: (@MainActor (NSUserActivity?) -> Void)?
+
+    /// Publishes `activity` as the coordinator's current Handoff activity when
+    /// `route` is the topmost route on screen.
+    func publishUserActivity(_ activity: NSUserActivity?, for route: Route) {
+        guard topRoute.id == route.id else { return }
+        if activeUserActivity !== activity {
+            activeUserActivity?.invalidate()
+        }
+        activeUserActivity = activity
+        activeUserActivityRouteID = activity == nil ? nil : route.id
+        activity?.becomeCurrent()
+        onActiveUserActivityChanged?(activity)
+    }
+
+    /// Clears the coordinator's active Handoff activity if it belongs to `route`.
+    func clearUserActivity(for route: Route) {
+        guard activeUserActivityRouteID == route.id else { return }
+        invalidateActiveUserActivity()
+    }
+
+    /// Returns a sink scoped to `route` so sheet views can publish without
+    /// requiring a `SheetCoordinatorReference` in standalone test environments.
+    func userActivitySink(for route: Route) -> SheetUserActivitySink {
+        SheetUserActivitySink { [weak self] activity in
+            if let activity {
+                self?.publishUserActivity(activity, for: route)
+            } else {
+                self?.clearUserActivity(for: route)
+            }
+        }
+    }
+
+    private func invalidateActiveUserActivity() {
+        guard activeUserActivity != nil || activeUserActivityRouteID != nil else { return }
+        activeUserActivity?.invalidate()
+        activeUserActivity = nil
+        activeUserActivityRouteID = nil
+        onActiveUserActivityChanged?(nil)
+    }
+
+    private func reconcileActiveUserActivityWithTopRoute() {
+        if let activeID = activeUserActivityRouteID, activeID != topRoute.id {
+            invalidateActiveUserActivity()
+        }
+    }
 
     // MARK: - Stacked layer
 
@@ -147,6 +206,7 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
             coveredBaseDetents.append(nil)
             currentDetent = route.detentConfiguration.initialDetent
         }
+        reconcileActiveUserActivityWithTopRoute()
     }
 
     /// Pops the top of whichever layer is on top: frontmost stacked sheet if
@@ -159,6 +219,7 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
                 unwindFocusDepth = nil
             }
             restoreBaseSheetIfUncovered()
+            reconcileActiveUserActivityWithTopRoute()
             return
         }
         guard !additionalRoutes.isEmpty else { return }
@@ -166,6 +227,7 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
         coveredBaseDetents.removeLast()
         currentDetent = currentRoute.detentConfiguration.initialDetent
         restoreBaseSheetIfUncovered()
+        reconcileActiveUserActivityWithTopRoute()
     }
 
     /// Opens `route` from the stacked sheet showing `source`, where a tap inside that
@@ -233,6 +295,7 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
                 coveredBaseDetents.removeSubrange((existing + 2)...)
                 currentDetent = currentRoute.detentConfiguration.initialDetent
                 restoreBaseSheetIfUncovered()
+                reconcileActiveUserActivityWithTopRoute()
                 return
             }
             push(route)
@@ -251,6 +314,7 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
         }
         stackedEntries.removeSubrange(depth...)
         restoreBaseSheetIfUncovered()
+        reconcileActiveUserActivityWithTopRoute()
     }
 
     /// Dismisses the stacked sheet at `depth` (and everything above it) only when
@@ -364,6 +428,7 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
         stackedEntries.removeAll()
         additionalRoutes.removeAll()
         currentDetent = root.detentConfiguration.initialDetent
+        reconcileActiveUserActivityWithTopRoute()
     }
 }
 
@@ -436,4 +501,24 @@ struct SheetCoordinatorEnvironment<Route: SheetRouteable>: DynamicProperty {
     init() {}
 
     var wrappedValue: SheetCoordinator<Route> { reference.resolved }
+}
+
+/// Optional sink through which a sheet view publishes its Handoff `NSUserActivity`
+/// to its hosting `SheetCoordinator` without requiring an `@EnvironmentObject`.
+@MainActor
+struct SheetUserActivitySink {
+    let publish: @MainActor @Sendable (NSUserActivity?) -> Void
+
+    static let none = SheetUserActivitySink { _ in }
+}
+
+private struct SheetUserActivitySinkKey: EnvironmentKey {
+    static let defaultValue = SheetUserActivitySink.none
+}
+
+extension EnvironmentValues {
+    var sheetUserActivitySink: SheetUserActivitySink {
+        get { self[SheetUserActivitySinkKey.self] }
+        set { self[SheetUserActivitySinkKey.self] = newValue }
+    }
 }

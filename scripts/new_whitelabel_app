@@ -121,6 +121,7 @@ targets:
         NSUserActivityTypes:
           - {bundle_prefix}.iphone.user_activity.stop
           - {bundle_prefix}.iphone.user_activity.trip
+          - {bundle_prefix}.iphone.user_activity.route
         BGTaskSchedulerPermittedIdentifiers:
           - {bundle_prefix}.iphone.background.stopSync
           - {bundle_prefix}.iphone.background.maintenance

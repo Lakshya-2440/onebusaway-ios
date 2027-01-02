@@ -186,6 +186,9 @@ struct MapPanelCameraCoordinator: ViewModifier {
     /// When the app last went to the background. See `ReturnRecenter`.
     @State private var backgroundedAt: Date?
     @State private var didPromptRegionMismatch = false
+    /// Tracks the last observed region ID so initial region resolution (`nil -> region`)
+    /// does not dismiss a cold-launch Handoff/deep-link sheet that `Application` just drained.
+    @State private var lastRegionID: RegionIdentifier?
     @StateObject private var mismatchCamera = RegionMismatchCameraActions()
 
     @Environment(\.scenePhase) private var scenePhase
@@ -217,6 +220,7 @@ struct MapPanelCameraCoordinator: ViewModifier {
         // the pending-recenter state so `attemptInitialRecenter()` still runs
         // when the Map reports its first non-zero size.
         _needsInitialRecenter = State(initialValue: application.locationService.currentLocation != nil)
+        _lastRegionID = State(initialValue: application.currentRegion?.regionIdentifier)
     }
 
     func body(content: Content) -> some View {
@@ -351,7 +355,11 @@ struct MapPanelCameraCoordinator: ViewModifier {
     /// server, so the sheets showing the old one close, and the map moves to the
     /// new one, as the UIKit map does in `MapRegionManager`.
     private func showChangedRegion(_ region: Region) {
-        closeSheetsOverHome()
+        let previousRegionID = lastRegionID
+        lastRegionID = region.regionIdentifier
+        if let previousRegionID, previousRegionID != region.regionIdentifier {
+            closeSheetsOverHome()
+        }
         stopFocusDisplay.invalidateShapeCache()
         application.mapRegionManager.cancelScheduledStopsRequest()
         stopsObserver.reset()

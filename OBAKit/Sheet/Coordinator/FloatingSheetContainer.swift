@@ -51,6 +51,7 @@ struct FloatingSheetContainer<Route: SheetRouteable, SheetContent: View>: ViewMo
                     )
                     .environmentObject(coordinator.environmentReference)
                     .environment(\.isCoveredBySheet, !coordinator.stackedRoutes.isEmpty)
+                    .environment(\.sheetUserActivitySink, coordinator.userActivitySink(for: coordinator.currentRoute))
                     .modifier(
                         StackedSheetLayer(
                             coordinator: coordinator,
@@ -146,6 +147,7 @@ struct StackedSheetLayer<Route: SheetRouteable, SheetContent: View>: ViewModifie
                 )
                 .environmentObject(coordinator.environmentReference)
                 .environment(\.isCoveredBySheet, coordinator.isStackedSheetCovered(atDepth: depth))
+                .environment(\.sheetUserActivitySink, coordinator.userActivitySink(for: route))
                 .onAppear {
                     presentedEntryID = coordinator.stackedEntryID(at: depth)
                 }
